@@ -1,0 +1,22 @@
+# Illustrative only: replace placeholders locally. Never commit a real secret.
+serverAddr = "usc.afrp.net"
+serverPort = 7000
+user = "AFRP_CLIENT_ID"
+auth.method = "oidc"
+auth.oidc.clientID = "AFRP_CLIENT_ID"
+auth.oidc.clientSecret = "AFRP_CLIENT_SECRET"
+auth.oidc.tokenEndpointURL = "https://oidc.afrp.net/oidc/token.php"
+auth.oidc.audience = "afrp.net"
+auth.oidc.scope = "afrp"
+[[proxies]]
+name = "YOUR_PREFIX-http"
+type = "http"
+localIP = "127.0.0.1"
+localPort = 28080
+subdomain = "YOUR_PREFIX"
+[[proxies]]
+name = "YOUR_PREFIX-https"
+type = "https"
+localIP = "127.0.0.1"
+localPort = 28443
+subdomain = "YOUR_PREFIX"

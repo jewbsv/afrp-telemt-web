@@ -1,0 +1,13 @@
+# Allowlist: only documentation, installer and reviewed templates/tests are tracked.
+*
+!.gitignore
+!README.md
+!install-afrp-web.sh
+!templates/
+!templates/*.example
+!tests/
+!tests/*.py
+!docs/
+!docs/beginner-guide.md
+!docs/images/
+!docs/images/*.svg

@@ -1,0 +1,16 @@
+{
+ admin off
+ auto_https disable_redirects
+ servers {
+  protocols h1 h2
+ }
+}
+https://YOUR_PREFIX.usc.frps.uk:28443 {
+ bind 127.0.0.1
+ tls /var/lib/telemt-afrp/cert-config/live/YOUR_PREFIX.usc.frps.uk/fullchain.pem /var/lib/telemt-afrp/cert-config/live/YOUR_PREFIX.usc.frps.uk/privkey.pem
+ reverse_proxy 127.0.0.1:18080 {
+  header_up X-Forwarded-For {remote_host}
+  flush_interval -1
+  stream_close_delay 5m
+ }
+}

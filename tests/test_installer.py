@@ -1,0 +1,115 @@
+"""Offline fixture tests. No VPS, real secrets, services or network are used."""
+import os
+import re
+import subprocess
+import tempfile
+import tomllib
+from pathlib import Path
+
+root = Path(__file__).resolve().parents[1]
+source = (root / "install-afrp-web.sh").read_text(encoding="utf-8")
+script = root / "install-afrp-web.sh"
+subprocess.run(["bash", "-n", str(script)], check=True)
+blocks = re.findall(r"<<'PY'\n(.*?)\nPY\n", source, re.S)
+for i, block in enumerate(blocks):
+    compile(block, f"embedded-{i}", "exec")
+patch = next(b for b in blocks if "expected=copy.deepcopy(before)" in b)
+
+with tempfile.TemporaryDirectory() as d:
+    p = Path(d) / "managed.toml"
+    p.write_text('[access.users]\nalpha="00000000000000000000000000000001"\n[web]\nenabled=true\n[[web.vhosts]]\nhost="old.example.com"\npublic_addr="192.0.2.5:443"\n[[web.vhosts.profiles]]\nuser="alpha"\nsecret_mode="dd"\n')
+    p.chmod(0o640)
+    original = tomllib.loads(p.read_text())
+    mode = p.stat().st_uid, p.stat().st_gid, p.stat().st_mode
+    args = ["python3", "-", str(p), "old.example.com", "192.0.2.5:443", "new.example.com", "192.0.2.6"]
+    subprocess.run(args, input=patch, text=True, check=True)
+    original["web"]["vhosts"][0].update(host="new.example.com", public_addr="192.0.2.6:443")
+    assert tomllib.loads(p.read_text()) == original
+    assert mode == (p.stat().st_uid, p.stat().st_gid, p.stat().st_mode)
+    previous = p.read_bytes()
+    failed = subprocess.run(args, input=patch, text=True, capture_output=True)
+    assert failed.returncode != 0 and previous == p.read_bytes()
+
+# Only the definitions are imported, not the live script entrypoint.
+# Replace production paths and root requirement explicitly in the isolated fixture.
+prefix = source.split('case "${1:-}" in\n', 1)[0]
+prefix = prefix.replace("D=/var/lib/telemt-afrp", 'D="$TESTROOT/afrp"')
+prefix = prefix.replace("P=/var/lib/telemt-web/managed.toml", 'P="$TESTROOT/managed.toml"')
+prefix = prefix.replace("exec 9>/run/lock/telemt-afrp-install.lock", 'exec 9>"$TESTROOT/lock"')
+prefix = prefix.replace("/root/telemt-afrp-update-before.XXXXXX", '"$TESTROOT"/backup.XXXXXX')
+prefix = prefix.replace('[[ $EUID = 0 && $(uname -m) = x86_64 ]]', '[[ $(uname -m) = x86_64 ]]')
+assert "exec 9>/run/lock" not in prefix and "/root/telemt-afrp-update-before" not in prefix
+
+mock = r'''
+systemctl(){
+  if [[ $1 = show ]]; then
+    case "$2" in
+      "$FRP") echo "path=$D/frpc ;";;
+      "$CADDY") echo "path=$D/caddy ;";;
+      *) return 1;;
+    esac
+  elif [[ $1 = restart ]]; then
+    printf '%s\n' "$2" >> "$TESTROOT/restarts"
+  elif [[ $1 = is-active ]]; then
+    [[ ${*: -1} != "$RENEW" ]]
+  else
+    return 1
+  fi
+}
+curl(){
+  if [[ ${FAIL_NEW:-0} = 1 && $("$D/frpc" -v) = "$FRP_VERSION" ]]; then
+    printf 503
+  else
+    printf 200
+  fi
+}
+sleep(){ :; }
+download_component(){
+  case "$1" in
+    frpc)  printf '#!/bin/sh\nif [ "$1" = verify ]; then exit 0; fi\necho %s\n' "$FRP_VERSION" > frpc ;;
+    caddy) printf '#!/bin/sh\nif [ "$1" = validate ]; then exit 0; fi\necho v%s\n' "$CADDY_VERSION" > caddy ;;
+    *) return 1 ;;
+  esac
+  chmod 700 "$1"
+}
+update_existing
+'''
+def binary(p, version):
+    p.write_text(f"#!/bin/sh\necho {version}\n", encoding="utf-8")
+    p.chmod(0o700)
+
+def scenario(fp, cp, fail_new=False):
+    with tempfile.TemporaryDirectory() as d:
+        r = Path(d)
+        a = r / "afrp"
+        a.mkdir(mode=0o700)
+        binary(a/"frpc", fp)
+        binary(a/"caddy", "v"+cp)
+        (a/"frpc.toml").write_text('serverAddr="usc.afrp.net"\nserverPort=7000\nauth.method="oidc"\nauth.oidc.clientID="fixture-id"\nauth.oidc.clientSecret="fixture-not-a-secret"\n[[proxies]]\ntype="https"\nsubdomain="web-test"\nlocalIP="127.0.0.1"\nlocalPort=28443\n')
+        (a/"Caddyfile").write_text("fixture Caddy configuration")
+        (r/"managed.toml").write_text('[[web.vhosts]]\nhost="web-test.usc.frps.uk"\n')
+        (a/"certificate.pem").write_text("fixture cert")
+        protected = [a/"frpc.toml", a/"Caddyfile", r/"managed.toml", a/"certificate.pem"]
+        before = {p: p.read_bytes() for p in protected}
+        harness = r/"harness.sh"
+        harness.write_text(prefix+mock)
+        env = dict(os.environ, TESTROOT=str(r), FAIL_NEW=str(int(fail_new)))
+        run = subprocess.run(["bash", str(harness)], stdin=subprocess.DEVNULL, env=env, capture_output=True, text=True, timeout=30)
+        assert before == {p:p.read_bytes() for p in protected}, "existing configuration changed"
+        versions = (subprocess.check_output([str(a/"frpc"), "-v"], text=True).strip(),
+                    subprocess.check_output([str(a/"caddy"), "version"], text=True).strip().lstrip("v"))
+        restarts = (r/"restarts").read_text().splitlines() if (r/"restarts").exists() else []
+        assert not list(a.glob(".update.*")), "staging directory leaked"
+        return run, versions, restarts
+
+pins = tuple(re.search(rf"^{key}=(.+)$", source, re.M)[1] for key in ("FRP_VERSION","CADDY_VERSION"))
+old = ("0.1.0","1.0.0")
+run,v,restarts = scenario(*pins)
+assert run.returncode == 0 and v == pins and not restarts, run.stderr
+run,v,restarts = scenario("99.0.0","99.0.0")
+assert run.returncode == 0 and v == ("99.0.0","99.0.0") and not restarts, run.stderr
+run,v,restarts = scenario(*old)
+assert run.returncode == 0 and v == pins and len(restarts) == 2, (run.stdout,run.stderr)
+run,v,restarts = scenario(*old, fail_new=True)
+assert run.returncode != 0 and v == old and len(restarts) == 4, (run.stdout,run.stderr)
+print("PASS: syntax, exact Telemt config patch, no-op, no downgrade, update and rollback; existing credentials, TLS and website settings untouched.")
