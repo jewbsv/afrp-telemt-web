@@ -1,0 +1,38 @@
+# Пример структуры, не готовый рабочий файл.
+# Установщик подставляет ваш домен, IP и случайный 16-байтный ключ.
+[general.links]
+show = []
+[server]
+port = 18080
+[server.api]
+enabled = false
+[[server.listeners]]
+ip = "127.0.0.1"
+port = 18080
+transport = "web"
+proxy_protocol = false
+web_client_ip_source = "x_forwarded_for"
+web_trusted_proxy_cidrs = ["127.0.0.1/32"]
+[access.users]
+web-user = "GENERATED_SECRET"
+[web]
+allow_wildcard_hosts = false
+enabled = true
+carrier = "https"
+carriers = ["websocket", "websocket-lanes", "https-lanes"]
+carrier_learning = true
+carrier_method = "post"
+carrier_negotiation_aggressiveness = "conservative"
+conveyor = true
+decoy_fasttrack_mode = "off"
+http_connection_capacity_action = "drop"
+[[web.vhosts]]
+host = "ДОМЕННОЕ_ИМЯ"
+public_addr = "IP_УЗЛА:443"
+[web.vhosts.decoy]
+mode = "static_directory"
+directory = "/srv/telemt-web"
+index = "index.html"
+[[web.vhosts.profiles]]
+user = "web-user"
+secret_mode = "dd"

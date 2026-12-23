@@ -1,10 +1,15 @@
 #!/usr/bin/env bash
-# Install or update AFRP + Caddy on a VPS with an existing Telemt WEB service.
-# Test in a disposable copy before production use. Only the AFRP frontend is managed.
+# Install or update Telemt WEB + AFRP + Caddy on Ubuntu/Debian x86_64.
+# Preserves an existing managed installation. Test on a disposable VPS first.
 set -Eeuo pipefail
 umask 077
 D=/var/lib/telemt-afrp
-P=/var/lib/telemt-web/managed.toml
+TELEMT_DIR=/opt/telemt-web
+STATE=/var/lib/telemt-web
+P=$STATE/managed.toml
+SITE=/srv/telemt-web
+TELEMT=telemt-web.service
+TELEMT_VERSION=3.5.17
 FRP=telemt-afrp-frpc.service
 CADDY=telemt-afrp-caddy.service
 RENEW=telemt-afrp-renew.service
@@ -56,6 +61,12 @@ download_component(){
       tar -xzf "$asset" --strip-components=1 "frp_${FRP_VERSION}_linux_amd64/frpc"
       rm -- "$asset"
       ;;
+    telemt)
+      local asset="telemt-x86_64-linux-musl.tar.gz"
+      fetch telemt/telemt "$TELEMT_VERSION" "$asset"
+      tar -xzf "$asset" telemt
+      rm -- "$asset"
+      ;;
     caddy)
       local asset="caddy_${CADDY_VERSION}_linux_amd64.tar.gz"
       fetch caddyserver/caddy "v$CADDY_VERSION" "$asset"
@@ -66,7 +77,117 @@ download_component(){
   esac
   chmod 700 "$1"
 }
-# Explicit update mode: no credential prompts, no config writes, no Telemt restart.
+# The WEB parameters mirror the verified HTTPS/iOS-compatible setup; never copy live secrets.
+write_fresh_config(){
+  local target=$1 host=$2 ip=$3 key=$4 directory=$5
+  [[ $key =~ ^[0-9a-f]{32}$ && $host =~ ^[a-z0-9.-]+$ && $ip =~ ^[0-9.]+$ ]] || die 'Неверные параметры нового WEB'
+  cat >"$target" <<EOF
+[general.links]
+show = []
+[server]
+port = 18080
+[server.api]
+enabled = false
+[[server.listeners]]
+ip = "127.0.0.1"
+port = 18080
+transport = "web"
+proxy_protocol = false
+web_client_ip_source = "x_forwarded_for"
+web_trusted_proxy_cidrs = ["127.0.0.1/32"]
+[access.users]
+web-user = "$key"
+[web]
+allow_wildcard_hosts = false
+enabled = true
+carrier = "https"
+carriers = ["websocket", "websocket-lanes", "https-lanes"]
+carrier_learning = true
+carrier_method = "post"
+carrier_negotiation_aggressiveness = "conservative"
+conveyor = true
+decoy_fasttrack_mode = "off"
+http_connection_capacity_action = "drop"
+[[web.vhosts]]
+host = "$host"
+public_addr = "$ip:443"
+[web.vhosts.decoy]
+mode = "static_directory"
+directory = "$directory"
+index = "index.html"
+[[web.vhosts.profiles]]
+user = "web-user"
+secret_mode = "dd"
+EOF
+}
+print_link(){
+  [[ $EUID = 0 && -f $P ]] || die 'Требуется root и существующий WEB-конфиг'
+  python3 - "$P" "${1:-web-user}" <<'PY'
+import re,sys,tomllib
+from urllib.parse import urlencode
+with open(sys.argv[1],"rb") as f: c=tomllib.load(f)
+name=sys.argv[2]; v=c["web"]["vhosts"]
+assert len(v)==1 and not v[0].get("base_path"), "Нужен один корневой WEB-vhost"
+assert any(x["user"]==name and x["secret_mode"]=="dd" for x in v[0]["profiles"]), "WEB-профиль не найден"
+secret=c["access"]["users"][name]
+assert re.fullmatch(r"[0-9a-f]{32}",secret)
+print("tg://webproxy?"+urlencode({"server":v[0]["host"],"secret":"dd"+secret}))
+PY
+}
+fresh_telemt(){
+  download_component telemt
+  [[ $(./telemt --version | awk '{print $NF}') = "$TELEMT_VERSION" ]] || die 'Версия скачанного Telemt не совпала'
+  useradd --system --user-group --no-create-home --home-dir "$STATE" --shell /usr/sbin/nologin telemt-web
+  fresh_user_created=1
+  mkdir -m 755 "$TELEMT_DIR"; fresh_bin_created=1
+  mkdir -m 750 "$STATE"; fresh_state_created=1
+  mkdir -m 755 "$SITE"; fresh_site_created=1
+  chown telemt-web:telemt-web "$STATE"
+  install -m 755 "$D/telemt" "$TELEMT_DIR/telemt"; rm -- "$D/telemt"
+  local key
+  key=$(openssl rand -hex 16)
+  write_fresh_config "$P" "$HOST" "$IP" "$key" "$SITE"
+  unset key
+  chown telemt-web:telemt-web "$P"; chmod 600 "$P"
+  cat >"$SITE/index.html" <<'HTML'
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Welcome</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f2f5f8;color:#25364a;font-family:system-ui,sans-serif}main{max-width:38rem;padding:3rem;margin:1.5rem;background:white;border-radius:20px;box-shadow:0 12px 48px #13223815}h1{font-size:clamp(2rem,4vw,3rem);margin:.4em 0}p{line-height:1.6;color:#536579}.label{letter-spacing:.15em;font-size:.8rem;text-transform:uppercase;color:#466d82}</style></head>
+<body><main><div class="label">Welcome</div><h1>A simple web page.</h1><p>This website is served from a local static directory. You can replace this page with your own content.</p></main></body></html>
+HTML
+  chmod 644 "$SITE/index.html"
+  cat >"/etc/systemd/system/$TELEMT" <<EOF
+[Unit]
+Description=Telemt WEB proxy (private listener)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=telemt-web
+Group=telemt-web
+WorkingDirectory=$STATE
+ExecStart=$TELEMT_DIR/telemt $P
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  fresh_unit_created=1
+  systemd-analyze verify "/etc/systemd/system/$TELEMT"
+  systemctl daemon-reload
+  systemctl start "$TELEMT"
+  local ready=0
+  for i in $(seq 1 70); do
+    if [[ $(curl -sS --noproxy '*' --max-time 2 -o /dev/null -w '%{http_code}' -H "Host: $HOST" http://127.0.0.1:18080/ 2>/dev/null || true) = 200 ]]; then ready=1; break; fi
+    sleep 1
+  done
+  [[ $ready = 1 ]] || die 'Новый Telemt не прошёл локальную HTTP-проверку'
+}
+# Explicit update mode: no credential prompts or config writes.
 version_action(){
   local installed=${1#v} target=${2#v} first
   [[ $installed =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $target =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die 'Не удалось однозначно определить версию'
@@ -89,9 +210,10 @@ update_existing(){
   (
     [[ $EUID = 0 && $(uname -m) = x86_64 ]] || die 'Требуется root на Linux x86_64'
     for cmd in python3 systemctl curl tar sha256sum sort flock mktemp; do command -v "$cmd" >/dev/null || die "Отсутствует $cmd"; done
-    [[ -d $D && ! -L $D && -f $P ]] || die 'Управляемая установка AFRP не найдена'
+    [[ -d $D && ! -L $D && -f $P && -x $TELEMT_DIR/telemt && ! -L $TELEMT_DIR/telemt ]] || die 'Управляемая установка AFRP/Telemt не найдена'
     for f in frpc caddy frpc.toml Caddyfile; do [[ -f $D/$f && ! -L $D/$f ]] || die "Отсутствует обычный файл $f"; done
     for svc in telemt-web.service "$FRP" "$CADDY" "$TIMER"; do systemctl is-active --quiet "$svc" || die "$svc не активна — сначала устраните ошибку"; done
+    [[ $(systemctl show "$TELEMT" -p ExecStart --value) == *"path=$TELEMT_DIR/telemt ;"* ]] || die "Неожиданный ExecStart $TELEMT"
     for pair in "$FRP:frpc" "$CADDY:caddy"; do
       svc=${pair%:*}; name=${pair#*:}
       [[ $(systemctl show "$svc" -p ExecStart --value) == *"path=$D/$name ;"* ]] || die "Неожиданный ExecStart $svc"
@@ -117,16 +239,19 @@ PY
     health "$h" 3 || die 'Исходная проверка не прошла; обновление отменено'
     vfrp=$("$D/frpc" -v | awk 'NR==1 {print $1}')
     vcaddy=$("$D/caddy" version | awk 'NR==1 {print $1}')
+    vtelemt=$("$TELEMT_DIR/telemt" --version | awk 'NR==1 {print $NF}')
+    a_telemt=$(version_action "$vtelemt" "$TELEMT_VERSION")
     a_frp=$(version_action "$vfrp" "$FRP_VERSION")
     a_caddy=$(version_action "$vcaddy" "$CADDY_VERSION")
     printf 'FRP: %s → %s (%s)\nCaddy: %s → %s (%s)\n' "$vfrp" "$FRP_VERSION" "$a_frp" "$vcaddy" "$CADDY_VERSION" "$a_caddy"
-    if [[ $a_frp != upgrade && $a_caddy != upgrade ]]; then
+    printf 'Telemt: %s → %s (%s)\n' "$vtelemt" "$TELEMT_VERSION" "$a_telemt"
+    if [[ $a_frp != upgrade && $a_caddy != upgrade && $a_telemt != upgrade ]]; then
       echo 'Более новых проверенных версий в этом выпуске установщика нет. Настройки не изменены.'
       exit 0
     fi
     stage=$(mktemp -d "$D/.update.XXXXXX")
     backup=$(mktemp -d /root/telemt-afrp-update-before.XXXXXX)
-    changed_frp=0; changed_caddy=0; completed=0
+    changed_frp=0; changed_caddy=0; changed_telemt=0; completed=0
     update_cleanup(){
       rc=$?; trap - EXIT; set +e
       if [[ $completed = 0 ]]; then
@@ -134,10 +259,12 @@ PY
         failed=0
         if [[ $changed_frp = 1 ]]; then cp -a "$backup/frpc" "$stage/restore-frpc" && mv -f "$stage/restore-frpc" "$D/frpc" && systemctl restart "$FRP" || failed=1; fi
         if [[ $changed_caddy = 1 ]]; then cp -a "$backup/caddy" "$stage/restore-caddy" && mv -f "$stage/restore-caddy" "$D/caddy" && systemctl restart "$CADDY" || failed=1; fi
-        if [[ $changed_frp = 1 || $changed_caddy = 1 ]]; then health "$h" 15 || failed=1; fi
+        if [[ $changed_telemt = 1 ]]; then cp -a "$backup/telemt" "$TELEMT_DIR/.afrp-restore-telemt-$" && mv -f "$TELEMT_DIR/.afrp-restore-telemt-$" "$TELEMT_DIR/telemt" && systemctl restart "$TELEMT" || failed=1; fi
+        if [[ $changed_frp = 1 || $changed_caddy = 1 || $changed_telemt = 1 ]]; then health "$h" 15 || failed=1; fi
         if [[ $failed = 1 ]]; then echo "ВНИМАНИЕ: откат требует ручной проверки. Резерв: $backup" >&2; rc=1; fi
       fi
       [[ $stage = "$D"/.update.* ]] && rm -rf -- "$stage"
+      [[ ! -e "$TELEMT_DIR/.afrp-next-telemt-$" ]] || rm -f -- "$TELEMT_DIR/.afrp-next-telemt-$"
       echo "Резерв бинарников: $backup"
       exit "$rc"
     }
@@ -158,10 +285,18 @@ PY
       cp -a "$D/caddy" "$backup/caddy"
       cp -a "$D/caddy" "$stage/next-caddy"; cat "$stage/caddy" > "$stage/next-caddy"
     fi
+    if [[ $a_telemt = upgrade ]]; then
+      download_component telemt
+      [[ $(version_action "$(./telemt --version | awk 'NR==1 {print $NF}')" "$TELEMT_VERSION") = same ]] || die 'Версия скачанного Telemt не совпала'
+      cp -a "$TELEMT_DIR/telemt" "$backup/telemt"
+      [[ ! -e "$TELEMT_DIR/.afrp-next-telemt-$" ]] || die 'Временный файл уже существует'
+      cp -a "$TELEMT_DIR/telemt" "$TELEMT_DIR/.afrp-next-telemt-$"; cat "$stage/telemt" > "$TELEMT_DIR/.afrp-next-telemt-$"
+    fi
     [[ $(sha256sum "$D/frpc.toml" "$D/Caddyfile") = "$before" ]] || die 'Настройки изменились параллельно'
     systemctl is-active --quiet "$RENEW" && die 'Идёт продление сертификата, повторите позже'
     if [[ $a_frp = upgrade ]]; then changed_frp=1; mv -f "$stage/next-frpc" "$D/frpc"; systemctl restart "$FRP"; fi
     if [[ $a_caddy = upgrade ]]; then changed_caddy=1; mv -f "$stage/next-caddy" "$D/caddy"; systemctl restart "$CADDY"; fi
+    if [[ $a_telemt = upgrade ]]; then changed_telemt=1; mv -f "$TELEMT_DIR/.afrp-next-telemt-$" "$TELEMT_DIR/telemt"; systemctl restart "$TELEMT"; fi
     health "$h" || die 'Внешняя проверка после обновления не прошла'
     [[ $(sha256sum "$D/frpc.toml" "$D/Caddyfile") = "$before" ]] || die 'Настройки изменились параллельно'
     completed=1
@@ -169,28 +304,49 @@ PY
   )
 }
 case "${1:-}" in
-  --help|-h) echo 'sudo bash install-afrp-web.sh  |  sudo bash install-afrp-web.sh --check  |  sudo bash install-afrp-web.sh --update'; exit 0 ;;
+  --help|-h) echo 'sudo bash install-afrp-web.sh  |  sudo bash install-afrp-web.sh --check  |  sudo bash install-afrp-web.sh --update  |  sudo bash install-afrp-web.sh --link [username]'; exit 0 ;;
   --check) check; exit ;;
   --update) update_existing; exit ;;
+  --link) print_link "${2:-web-user}"; exit ;;
   '') ;;
   *) die 'Неизвестный параметр' ;;
 esac
 [[ $EUID = 0 ]] || die 'Запусти от root'
 [[ -t 0 ]] || die 'Нужен интерактивный SSH-терминал'
 [[ $(uname -m) = x86_64 ]] || die 'Поддерживается x86_64'
-for cmd in python3 systemctl journalctl systemd-analyze curl openssl certbot tar sha256sum getent ss runuser flock; do command -v "$cmd" >/dev/null || die "Отсутствует $cmd"; done
-[[ -x /opt/telemt-web/telemt && -f $P ]] || die 'Сначала установите и настройте Telemt WEB в указанных путях'
 [[ ! -e $D ]] || die "$D уже существует. Не переустанавливайте работающий сервер; используйте --check или --update."
+missing=0
+for cmd in python3 curl openssl certbot tar sha256sum getent ss runuser flock useradd; do command -v "$cmd" >/dev/null || missing=1; done
+if [[ $missing = 1 ]]; then
+  command -v apt-get >/dev/null || die 'Автоустановка зависимостей поддерживается на Ubuntu/Debian'
+  apt-get update
+  DEBIAN_FRONTEND=noninteractive apt-get install -y curl openssl certbot python3 ca-certificates iproute2 util-linux tar passwd
+fi
+python3 -c 'import tomllib' || die 'Требуется Python 3.11+'
+for cmd in python3 systemctl journalctl systemd-analyze curl openssl certbot tar sha256sum getent ss runuser flock useradd; do command -v "$cmd" >/dev/null || die "Отсутствует $cmd"; done
 for s in "$FRP" "$CADDY" "$RENEW" "$TIMER"; do
   [[ ! -e /etc/systemd/system/$s ]] || die "Уже существует $s"
   [[ $(systemctl show "$s" -p LoadState --value 2>/dev/null || true) != loaded ]] || die "Уже загружен $s"
 done
-systemctl is-active --quiet telemt-web.service || die 'telemt-web.service не активна'
+fresh=0
+if [[ -x $TELEMT_DIR/telemt && -f $P ]]; then
+  systemctl is-active --quiet "$TELEMT" || die 'Существующий Telemt не активен'
+elif [[ ! -e $TELEMT_DIR && ! -e $STATE && ! -e $SITE && ! -e /etc/systemd/system/$TELEMT ]] &&
+  [[ $(systemctl show "$TELEMT" -p LoadState --value 2>/dev/null || true) != loaded ]] &&
+  [[ $(systemctl show telemt.service -p LoadState --value 2>/dev/null || true) != loaded ]] &&
+  ! getent passwd telemt-web >/dev/null && ! getent group telemt-web >/dev/null; then
+  fresh=1
+  [[ -z $(ss -Hltn 'sport = :18080') ]] || die 'Порт 18080 уже занят'
+else
+  die 'Обнаружена неполная или другая установка Telemt; ничего не перезаписываем'
+fi
 for p in 28080 28443; do
   [[ -z $(ss -Hltn "sport = :$p") ]] || die "Порт $p занят"
 done
 exec 9>/run/lock/telemt-afrp-install.lock
 flock -n 9 || die 'Установщик уже работает'
+OLD=; OLD_ADDR=
+if [[ $fresh = 0 ]]; then
 # Only one explicitly configured WEB vhost is supported.
 readarray -t current < <(python3 - "$P" <<'PY'
 import sys,tomllib
@@ -205,6 +361,9 @@ PY
 [[ ${#current[@]} = 2 ]] || die 'Структура Telemt WEB отличается от ожидаемой'
 OLD=${current[0]}; OLD_ADDR=${current[1]}
 echo "Текущий WEB: $OLD ($OLD_ADDR)"
+else
+  echo "Будет установлена новая служба Telemt WEB с локальным сайтом"
+fi
 echo 'Узлы AFRP: 1=Лос-Анджелес usc, 2=Лос-Анджелес us, 3=Сан-Хосе uss, 4=Гонконг hk, 5=Гонконг hk1, 6=Гонконг hk3'
 read -r -p 'Номер узла [1]: ' pick
 case "${pick:-1}" in 1) node=usc;; 2) node=us;; 3) node=uss;; 4) node=hk;; 5) node=hk1;; 6) node=hk3;; *) die 'Неверный номер';; esac
@@ -222,13 +381,15 @@ IP=${ips[0]}
 read -r -p 'AFRP Client ID (имя пользователя): ' USER_ID
 read -r -s -p 'AFRP Client Secret (ввод скрыт): ' SECRET; echo
 [[ $USER_ID =~ ^[A-Za-z0-9_.-]+$ && $SECRET =~ ^[A-Za-z0-9_-]+$ ]] || die 'Неверный формат учётных данных'
-echo "Будет установлен $HOST -> $IP:443. Старые WEB-ссылки сменят адрес, ключи сохранятся."
-echo 'Другие службы не изменяются. В конце кратко перезапустится Telemt WEB.'
+echo "Будет установлен $HOST -> $IP:443."
+if [[ $fresh = 0 ]]; then echo "Старые WEB-ссылки сменят адрес, ключи сохранятся."; fi
+echo 'Другие службы не изменяются. Telemt WEB будет запущен или кратко перезапущен.'
 read -r -p 'Продолжить? Введи YES: ' answer
 [[ $answer = YES ]] || exit 0
 backup=$(mktemp -d /root/telemt-afrp-install-before.XXXXXX)
 chmod 700 "$backup"
 created=0; modified=0; success=0
+fresh_user_created=0; fresh_bin_created=0; fresh_state_created=0; fresh_site_created=0; fresh_unit_created=0
 restore_file(){
   local target=$1 original=$2 temp
   temp=$(mktemp "$(dirname "$target")/.afrp-restore.XXXXXX")
@@ -244,6 +405,11 @@ cleanup(){
     restore_file "$P" "$backup/managed.toml"
     systemctl restart telemt-web.service
   fi
+  if [[ $fresh_unit_created = 1 ]]; then systemctl disable --now "$TELEMT" 2>/dev/null; rm -f -- "/etc/systemd/system/$TELEMT"; fi
+  if [[ $fresh_bin_created = 1 && $TELEMT_DIR = /opt/telemt-web ]]; then rm -rf -- "$TELEMT_DIR"; fi
+  if [[ $fresh_state_created = 1 && $STATE = /var/lib/telemt-web ]]; then rm -rf -- "$STATE"; fi
+  if [[ $fresh_site_created = 1 && $SITE = /srv/telemt-web ]]; then rm -rf -- "$SITE"; fi
+  if [[ $fresh_user_created = 1 ]]; then userdel telemt-web; fi
   if [[ $created = 1 ]]; then
     systemctl disable --now "$TIMER" "$FRP" "$CADDY" 2>/dev/null
     systemctl stop "$RENEW" 2>/dev/null
@@ -312,6 +478,7 @@ done
 # First test HTTP-01 with the staging CA, then obtain the trusted certificate.
 timeout 150 certbot certonly --standalone --staging -n --agree-tos --register-unsafely-without-email --preferred-challenges http-01 --http-01-address 127.0.0.1 --http-01-port 28080 --config-dir "$D/staging-config" --work-dir "$D/staging-work" --logs-dir "$D/staging-logs" -d "$HOST"
 timeout 150 certbot certonly --standalone --server https://acme-v02.api.letsencrypt.org/directory -n --agree-tos --register-unsafely-without-email --preferred-challenges http-01 --http-01-address 127.0.0.1 --http-01-port 28080 --config-dir "$D/cert-config" --work-dir "$D/cert-work" --logs-dir "$D/cert-logs" -d "$HOST"
+if [[ $fresh = 1 ]]; then fresh_telemt; fi
 cat >Caddyfile <<EOF
 {
  admin off
@@ -353,6 +520,7 @@ for i in $(seq 1 30); do
   sleep 1
 done
 [[ $ready = 1 ]] || die 'Внешний TLS не подтвердился'
+if [[ $fresh = 0 ]]; then
 # Preserve the existing WEB config and keys. No unrelated applications are modified.
 cp -a -- "$P" "$backup/managed.toml"
 modified=1
@@ -379,6 +547,7 @@ PY
 u=$(systemctl show telemt-web.service -p User --value)
 [[ -z $u ]] || runuser -u "$u" -- test -r "$P"
 systemctl restart telemt-web.service
+fi
 ready=0
 for i in $(seq 1 50); do
   if [[ $(curl -sS --max-time 3 -o /dev/null -w '%{http_code}' -H "Host: $HOST" http://127.0.0.1:18080/ 2>/dev/null || true) = 200 ]] && [[ $(curl -sS --noproxy '*' --max-time 5 -o /dev/null -w '%{http_code}' "https://$HOST/" 2>/dev/null || true) = 200 ]]; then ready=1; break; fi
@@ -410,9 +579,11 @@ EOF
 systemd-analyze verify /etc/systemd/system/"$FRP" /etc/systemd/system/"$CADDY" /etc/systemd/system/"$RENEW" /etc/systemd/system/"$TIMER"
 systemctl daemon-reload
 systemctl enable "$FRP" "$CADDY"
+if [[ $fresh = 1 ]]; then systemctl enable "$TELEMT"; fi
 systemctl enable --now "$TIMER"
 check
 success=1
 echo "Готово. Резерв: $backup"
 echo "WEB: https://$HOST/"
 echo 'Проверьте фактическое подключение клиента Telegram через WEB.'
+if [[ $fresh = 1 ]]; then echo 'Персональная ссылка (не публикуйте):'; print_link web-user; fi

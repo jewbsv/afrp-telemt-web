@@ -34,7 +34,8 @@ with tempfile.TemporaryDirectory() as d:
 # Replace production paths and root requirement explicitly in the isolated fixture.
 prefix = source.split('case "${1:-}" in\n', 1)[0]
 prefix = prefix.replace("D=/var/lib/telemt-afrp", 'D="$TESTROOT/afrp"')
-prefix = prefix.replace("P=/var/lib/telemt-web/managed.toml", 'P="$TESTROOT/managed.toml"')
+prefix = prefix.replace("TELEMT_DIR=/opt/telemt-web", 'TELEMT_DIR="$TESTROOT/telemt-dir"')
+prefix = prefix.replace("STATE=/var/lib/telemt-web", 'STATE="$TESTROOT"')
 prefix = prefix.replace("exec 9>/run/lock/telemt-afrp-install.lock", 'exec 9>"$TESTROOT/lock"')
 prefix = prefix.replace("/root/telemt-afrp-update-before.XXXXXX", '"$TESTROOT"/backup.XXXXXX')
 prefix = prefix.replace('[[ $EUID = 0 && $(uname -m) = x86_64 ]]', '[[ $(uname -m) = x86_64 ]]')
@@ -46,6 +47,7 @@ systemctl(){
     case "$2" in
       "$FRP") echo "path=$D/frpc ;";;
       "$CADDY") echo "path=$D/caddy ;";;
+      "$TELEMT") echo "path=$TELEMT_DIR/telemt ;";;
       *) return 1;;
     esac
   elif [[ $1 = restart ]]; then
@@ -67,6 +69,7 @@ sleep(){ :; }
 download_component(){
   case "$1" in
     frpc)  printf '#!/bin/sh\nif [ "$1" = verify ]; then exit 0; fi\necho %s\n' "$FRP_VERSION" > frpc ;;
+    telemt) printf '#!/bin/sh\necho telemt %s\n' "$TELEMT_VERSION" > telemt ;;
     caddy) printf '#!/bin/sh\nif [ "$1" = validate ]; then exit 0; fi\necho v%s\n' "$CADDY_VERSION" > caddy ;;
     *) return 1 ;;
   esac
@@ -78,13 +81,15 @@ def binary(p, version):
     p.write_text(f"#!/bin/sh\necho {version}\n", encoding="utf-8")
     p.chmod(0o700)
 
-def scenario(fp, cp, fail_new=False):
+def scenario(fp, cp, tp, fail_new=False):
     with tempfile.TemporaryDirectory() as d:
         r = Path(d)
         a = r / "afrp"
         a.mkdir(mode=0o700)
         binary(a/"frpc", fp)
         binary(a/"caddy", "v"+cp)
+        (r/"telemt-dir").mkdir()
+        binary(r/"telemt-dir"/"telemt", "telemt "+tp)
         (a/"frpc.toml").write_text('serverAddr="usc.afrp.net"\nserverPort=7000\nauth.method="oidc"\nauth.oidc.clientID="fixture-id"\nauth.oidc.clientSecret="fixture-not-a-secret"\n[[proxies]]\ntype="https"\nsubdomain="web-test"\nlocalIP="127.0.0.1"\nlocalPort=28443\n')
         (a/"Caddyfile").write_text("fixture Caddy configuration")
         (r/"managed.toml").write_text('[[web.vhosts]]\nhost="web-test.usc.frps.uk"\n')
@@ -97,19 +102,35 @@ def scenario(fp, cp, fail_new=False):
         run = subprocess.run(["bash", str(harness)], stdin=subprocess.DEVNULL, env=env, capture_output=True, text=True, timeout=30)
         assert before == {p:p.read_bytes() for p in protected}, "existing configuration changed"
         versions = (subprocess.check_output([str(a/"frpc"), "-v"], text=True).strip(),
-                    subprocess.check_output([str(a/"caddy"), "version"], text=True).strip().lstrip("v"))
+                    subprocess.check_output([str(a/"caddy"), "version"], text=True).strip().lstrip("v"),
+                    subprocess.check_output([str(r/"telemt-dir"/"telemt"), "--version"], text=True).strip().split()[-1])
         restarts = (r/"restarts").read_text().splitlines() if (r/"restarts").exists() else []
         assert not list(a.glob(".update.*")), "staging directory leaked"
         return run, versions, restarts
 
-pins = tuple(re.search(rf"^{key}=(.+)$", source, re.M)[1] for key in ("FRP_VERSION","CADDY_VERSION"))
-old = ("0.1.0","1.0.0")
+pins = tuple(re.search(rf"^{key}=(.+)$", source, re.M)[1] for key in ("FRP_VERSION","CADDY_VERSION","TELEMT_VERSION"))
+old = ("0.1.0","1.0.0","1.0.0")
 run,v,restarts = scenario(*pins)
 assert run.returncode == 0 and v == pins and not restarts, run.stderr
-run,v,restarts = scenario("99.0.0","99.0.0")
-assert run.returncode == 0 and v == ("99.0.0","99.0.0") and not restarts, run.stderr
+run,v,restarts = scenario("99.0.0","99.0.0","99.0.0")
+assert run.returncode == 0 and v == ("99.0.0","99.0.0","99.0.0") and not restarts, run.stderr
 run,v,restarts = scenario(*old)
-assert run.returncode == 0 and v == pins and len(restarts) == 2, (run.stdout,run.stderr)
+assert run.returncode == 0 and v == pins and len(restarts) == 3, (run.stdout,run.stderr)
 run,v,restarts = scenario(*old, fail_new=True)
-assert run.returncode != 0 and v == old and len(restarts) == 4, (run.stdout,run.stderr)
-print("PASS: syntax, exact Telemt config patch, no-op, no downgrade, update and rollback; existing credentials, TLS and website settings untouched.")
+assert run.returncode != 0 and v == old and len(restarts) == 6, (run.stdout,run.stderr)
+# Exercise the exact fresh configuration writer, with fictional addresses and credential.
+with tempfile.TemporaryDirectory() as d:
+    p=Path(d)/"fresh.toml"
+    fixture=Path(d)/"fresh.sh"
+    fixture.write_text(prefix+"\nwrite_fresh_config \"$1\" web-example.usc.frps.uk 192.0.2.10 00000000000000000000000000000001 \"$2\"\n")
+    subprocess.run(["bash",str(fixture),str(p),d],check=True,env=dict(os.environ,TESTROOT=d))
+    c=tomllib.loads(p.read_text())
+    assert c["web"]["carrier"]=="https"
+    assert c["web"]["carriers"]==["websocket","websocket-lanes","https-lanes"]
+    assert c["web"]["allow_wildcard_hosts"] is False
+    assert c["web"]["carrier_learning"] is True and c["web"]["conveyor"] is True
+    assert c["web"]["carrier_method"]=="post" and c["web"]["carrier_negotiation_aggressiveness"]=="conservative"
+    assert c["web"]["decoy_fasttrack_mode"]=="off" and c["web"]["http_connection_capacity_action"]=="drop"
+    assert c["server"]["listeners"][0]["ip"]=="127.0.0.1" and c["server"]["api"]["enabled"] is False
+    assert c["web"]["vhosts"][0]["profiles"][0]["secret_mode"]=="dd"
+print("PASS: syntax, fresh WEB config, existing settings, no-op, no downgrade, 3-component update and rollback.")
