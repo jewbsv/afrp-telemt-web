@@ -8,6 +8,8 @@ TELEMT_DIR=/opt/telemt-web
 STATE=/var/lib/telemt-web
 P=$STATE/managed.toml
 SITE=/srv/telemt-web
+SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+SITE_SOURCE=$SCRIPT_DIR/site
 TELEMT=telemt-web.service
 TELEMT_VERSION=3.5.17
 FRP=telemt-afrp-frpc.service
@@ -79,7 +81,12 @@ download_component(){
 }
 # The WEB parameters mirror the verified HTTPS/iOS-compatible setup; never copy live secrets.
 write_fresh_config(){
-  local target=$1 host=$2 ip=$3 key=$4 directory=$5
+  local target=$1 host=$2 ip=$3 key=$4 directory=$5 enable_api=${6:-false} api_key=${7:-} api_extra=""
+  case "$enable_api" in
+    true) [[ $api_key =~ ^[0-9a-f]{64}$ ]] || die 'Некорректный токен API'; printf -v api_extra 'listen = "127.0.0.1:19091"\nwhitelist = ["127.0.0.1/32"]\nauth_header = "Bearer %s"\nread_only = false' "$api_key" ;;
+    false) ;;
+    *) die 'Неизвестный режим API';;
+  esac
   [[ $key =~ ^[0-9a-f]{32}$ && $host =~ ^[a-z0-9.-]+$ && $ip =~ ^[0-9.]+$ ]] || die 'Неверные параметры нового WEB'
   cat >"$target" <<EOF
 [general.links]
@@ -87,7 +94,8 @@ show = []
 [server]
 port = 18080
 [server.api]
-enabled = false
+enabled = $enable_api
+$api_extra
 [[server.listeners]]
 ip = "127.0.0.1"
 port = 18080
@@ -134,6 +142,40 @@ assert re.fullmatch(r"[0-9a-f]{32}",secret)
 print("tg://webproxy?"+urlencode({"server":v[0]["host"],"secret":"dd"+secret}))
 PY
 }
+api_check(){
+  [[ $EUID = 0 && -f $P ]] || die 'Требуется root и существующий WEB-конфиг'
+  python3 - "$P" <<'PY'
+import ipaddress,sys,tomllib,urllib.request,urllib.error
+from pathlib import Path
+with Path(sys.argv[1]).open("rb") as f: api=tomllib.load(f).get("server",{}).get("api",{})
+if not api.get("enabled",False):
+    print("API: выключен")
+    sys.exit(0)
+try:
+    host,port=api["listen"].rsplit(":",1)
+    if host.startswith("[") and host.endswith("]"): host=host[1:-1]
+    if not ipaddress.ip_address(host).is_loopback or not 1<=int(port)<=65535:
+        raise ValueError("not loopback")
+    auth=api["auth_header"]
+    if not isinstance(auth,str) or not auth.strip(): raise ValueError("no auth")
+    h=f"[{host}]" if ":" in host else host
+    url=f"http://{h}:{port}/v1/users"
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self,request,fp,code,msg,headers,newurl): return None
+    opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
+    def status(headers):
+        try:
+            with opener.open(urllib.request.Request(url,headers=headers),timeout=4) as res: return res.status
+        except urllib.error.HTTPError as e: return e.code
+    anonymous=status({})
+    authorized=status({"Authorization":auth})
+    print(f"API: loopback {host}:{port}; без авторизации HTTP={anonymous}; с авторизацией HTTP={authorized}")
+    if anonymous not in (401,403) or authorized!=200: sys.exit(1)
+except (KeyError,ValueError,OSError) as exc:
+    print("API: не удалось подтвердить безопасный локальный доступ",file=sys.stderr)
+    sys.exit(1)
+PY
+}
 fresh_telemt(){
   download_component telemt
   [[ $(./telemt --version | awk '{print $NF}') = "$TELEMT_VERSION" ]] || die 'Версия скачанного Telemt не совпала'
@@ -144,17 +186,17 @@ fresh_telemt(){
   mkdir -m 755 "$SITE"; fresh_site_created=1
   chown telemt-web:telemt-web "$STATE"
   install -m 755 "$D/telemt" "$TELEMT_DIR/telemt"; rm -- "$D/telemt"
-  local key
+  local key token=""
   key=$(openssl rand -hex 16)
-  write_fresh_config "$P" "$HOST" "$IP" "$key" "$SITE"
-  unset key
+  if [[ $ENABLE_API = true ]]; then token=$(openssl rand -hex 32); fi
+  write_fresh_config "$P" "$HOST" "$IP" "$key" "$SITE" "$ENABLE_API" "$token"
+  unset key token
   chown telemt-web:telemt-web "$P"; chmod 600 "$P"
-  cat >"$SITE/index.html" <<'HTML'
-<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Welcome</title>
-<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f2f5f8;color:#25364a;font-family:system-ui,sans-serif}main{max-width:38rem;padding:3rem;margin:1.5rem;background:white;border-radius:20px;box-shadow:0 12px 48px #13223815}h1{font-size:clamp(2rem,4vw,3rem);margin:.4em 0}p{line-height:1.6;color:#536579}.label{letter-spacing:.15em;font-size:.8rem;text-transform:uppercase;color:#466d82}</style></head>
-<body><main><div class="label">Welcome</div><h1>A simple web page.</h1><p>This website is served from a local static directory. You can replace this page with your own content.</p></main></body></html>
-HTML
+  # Copy only the reviewed public static assets from the installer bundle.
+  install -d -m 755 "$SITE/assets"
+  install -m 644 "$SITE_SOURCE/index.html" "$SITE/index.html"
+  install -m 644 "$SITE_SOURCE/assets/hero.webp" "$SITE/assets/hero.webp"
+  install -m 644 "$SITE_SOURCE/assets/treatment.webp" "$SITE/assets/treatment.webp"
   chmod 644 "$SITE/index.html"
   cat >"/etc/systemd/system/$TELEMT" <<EOF
 [Unit]
@@ -186,6 +228,12 @@ EOF
     sleep 1
   done
   [[ $ready = 1 ]] || die 'Новый Telemt не прошёл локальную HTTP-проверку'
+  if [[ $ENABLE_API = true ]]; then
+    local api_ready=0
+    for i in $(seq 1 10); do if api_check >/dev/null 2>&1; then api_ready=1; break; fi; sleep 1; done
+    [[ $api_ready = 1 ]] || die 'Не удалось подтвердить безопасный локальный API'
+    api_check
+  fi
 }
 # Explicit update mode: no credential prompts or config writes.
 version_action(){
@@ -408,11 +456,12 @@ PY
   )
 }
 case "${1:-}" in
-  --help|-h) echo 'sudo bash install-afrp-web.sh  |  sudo bash install-afrp-web.sh --check  |  sudo bash install-afrp-web.sh --update  |  sudo bash install-afrp-web.sh --link [username]  |  sudo bash install-afrp-web.sh --list-users  |  sudo bash install-afrp-web.sh --add-user USER'; exit 0 ;;
+  --help|-h) echo 'sudo bash install-afrp-web.sh  |  sudo bash install-afrp-web.sh --check  |  sudo bash install-afrp-web.sh --update  |  sudo bash install-afrp-web.sh --link [username]  |  sudo bash install-afrp-web.sh --list-users  |  sudo bash install-afrp-web.sh --add-user USER  |  sudo bash install-afrp-web.sh --api-check'; exit 0 ;;
   --check) check; exit ;;
   --update) update_existing; exit ;;
   --link) print_link "${2:-web-user}"; exit ;;
   --list-users) list_users; exit ;;
+  --api-check) api_check; exit ;;
   --add-user) add_user_existing "${2:-}"; exit ;;
   '') ;;
   *) die 'Неизвестный параметр' ;;
@@ -442,6 +491,10 @@ elif [[ ! -e $TELEMT_DIR && ! -e $STATE && ! -e $SITE && ! -e /etc/systemd/syste
   [[ $(systemctl show telemt.service -p LoadState --value 2>/dev/null || true) != loaded ]] &&
   ! getent passwd telemt-web >/dev/null && ! getent group telemt-web >/dev/null; then
   fresh=1
+  [[ -d $SITE_SOURCE && ! -L $SITE_SOURCE && -d $SITE_SOURCE/assets && ! -L $SITE_SOURCE/assets ]] || die 'Перенесите каталог site рядом с установщиком'
+  for file in index.html assets/hero.webp assets/treatment.webp; do
+    [[ -s $SITE_SOURCE/$file && -f $SITE_SOURCE/$file && ! -L $SITE_SOURCE/$file ]] || die "Отсутствует обычный файл сайта: $file"
+  done
   [[ -z $(ss -Hltn 'sport = :18080') ]] || die 'Порт 18080 уже занят'
 else
   die 'Обнаружена неполная или другая установка Telemt; ничего не перезаписываем'
@@ -487,6 +540,19 @@ IP=${ips[0]}
 read -r -p 'AFRP Client ID (имя пользователя): ' USER_ID
 read -r -s -p 'AFRP Client Secret (ввод скрыт): ' SECRET; echo
 [[ $USER_ID =~ ^[A-Za-z0-9_.-]+$ && $SECRET =~ ^[A-Za-z0-9_-]+$ ]] || die 'Неверный формат учётных данных'
+ENABLE_API=false
+if [[ $fresh = 1 ]]; then
+  read -r -p 'Включить API управления пользователями (localhost:19091)? [y/N]: ' api_answer
+  case "${api_answer,,}" in
+    y|yes|да|д) ENABLE_API=true;;
+    n|no|нет|н|"") ;;
+    *) die 'Ответьте y или n';;
+  esac
+  if [[ $ENABLE_API = true ]]; then
+    [[ -z $(ss -Hltn 'sport = :19091') ]] || die 'Порт API 19091 занят'
+    echo 'API будет доступен только на 127.0.0.1:19091 с отдельной авторизацией.'
+  else echo 'API выключен; доступны локальные команды управления.'; fi
+fi
 echo "Будет установлен $HOST -> $IP:443."
 if [[ $fresh = 0 ]]; then echo "Старые WEB-ссылки сменят адрес, ключи сохранятся."; fi
 echo 'Другие службы не изменяются. Telemt WEB будет запущен или кратко перезапущен.'

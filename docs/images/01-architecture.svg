@@ -1,1 +1,57 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="500" viewBox="0 0 1080 500" role="img" aria-label="Один VPS, четыре звена"><defs><linearGradient id="bg" x2="1" y2="1"><stop stop-color="#101829"/><stop offset="1" stop-color="#16283e"/></linearGradient><marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0 0L6 3L0 6Z" fill="#56c9d5"/></marker></defs><rect width="1080" height="500" rx="16" fill="url(#bg)"/><circle cx="42" cy="40" r="13" fill="#d2a66f"/><circle cx="49" cy="35" r="12" fill="#101829"/><text x="70" y="46" fill="#d2a66f" font-family="Segoe UI, Arial, sans-serif" font-size="18" font-weight="700" text-anchor="start">AFRP  +  TELEMT WEB  /  GUIDE</text><text x="1037" y="46" fill="#8196b1" font-family="Segoe UI, Arial, sans-serif" font-size="20" font-weight="700" text-anchor="end">01</text><text x="38" y="94" fill="#f4f7ff" font-family="Segoe UI, Arial, sans-serif" font-size="36" font-weight="700" text-anchor="start">Один VPS, четыре звена</text><text x="40" y="127" fill="#aebed5" font-family="Segoe UI, Arial, sans-serif" font-size="19" font-weight="400" text-anchor="start">Входящий HTTPS передаётся по туннелю, ключи находятся у владельца VPS.</text><rect x="30" y="165" width="200" height="170" rx="14" fill="#192641" stroke="#324765" stroke-width="1.5"/><text x="130" y="206" fill="#f4f7ff" font-family="Segoe UI, Arial, sans-serif" font-size="23" font-weight="700" text-anchor="middle">Устройство</text><text x="130" y="244" fill="#aebed5" font-family="Segoe UI, Arial, sans-serif" font-size="21" font-weight="400" text-anchor="middle">Telegram</text><text x="130" y="274" fill="#aebed5" font-family="Segoe UI, Arial, sans-serif" font-size="21" font-weight="400" text-anchor="middle">или браузер</text><line x1="233" y1="250" x2="283" y2="250" stroke="#56c9d5" stroke-width="3"  marker-end="url(#arrow)"/><text x="258" y="222" fill="#56c9d5" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="700" text-anchor="middle">443</text><rect x="285" y="165" width="215" height="170" rx="14" fill="#20364a" stroke="#56c9d5" stroke-width="1.5"/><text x="392" y="206" fill="#56c9d5" font-family="Segoe UI, Arial, sans-serif" font-size="28" font-weight="700" text-anchor="middle">AFRP</text><text x="392" y="243" fill="#e8eefc" font-family="Segoe UI, Arial, sans-serif" font-size="19" font-weight="400" text-anchor="middle">Публичный домен</text><text x="392" y="272" fill="#aebed5" font-family="Segoe UI, Arial, sans-serif" font-size="19" font-weight="400" text-anchor="middle">TCP 443 / 80</text><line x1="504" y1="250" x2="555" y2="250" stroke="#56c9d5" stroke-width="3"  marker-end="url(#arrow)"/><text x="530" y="222" fill="#56c9d5" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="700" text-anchor="middle">FRP</text><rect x="558" y="153" width="486" height="213" rx="14" fill="#1b2b40" stroke="#d2a66f" stroke-width="1.5"/><text x="580" y="187" fill="#d2a66f" font-family="Segoe UI, Arial, sans-serif" font-size="20" font-weight="700" text-anchor="start">ВАШ VPS</text><rect x="580" y="207" width="200" height="130" rx="14" fill="#22354c" stroke="#455f7b" stroke-width="1.5"/><text x="680" y="247" fill="#f4f7ff" font-family="Segoe UI, Arial, sans-serif" font-size="26" font-weight="700" text-anchor="middle">Caddy</text><text x="680" y="278" fill="#aebed5" font-family="Segoe UI, Arial, sans-serif" font-size="17" font-weight="400" text-anchor="middle">127.0.0.1:28443</text><text x="680" y="305" fill="#aebed5" font-family="Segoe UI, Arial, sans-serif" font-size="17" font-weight="400" text-anchor="middle">HTTPS / TLS</text><line x1="784" y1="274" x2="821" y2="274" stroke="#56c9d5" stroke-width="3"  marker-end="url(#arrow)"/><rect x="825" y="207" width="198" height="130" rx="14" fill="#22354c" stroke="#455f7b" stroke-width="1.5"/><text x="924" y="247" fill="#f4f7ff" font-family="Segoe UI, Arial, sans-serif" font-size="24" font-weight="700" text-anchor="middle">Telemt WEB</text><text x="924" y="278" fill="#aebed5" font-family="Segoe UI, Arial, sans-serif" font-size="17" font-weight="400" text-anchor="middle">127.0.0.1:18080</text><text x="924" y="305" fill="#aebed5" font-family="Segoe UI, Arial, sans-serif" font-size="17" font-weight="400" text-anchor="middle">Прокси и сайт</text><text x="40" y="414" fill="#d2a66f" font-family="Segoe UI, Arial, sans-serif" font-size="20" font-weight="600" text-anchor="start">Сертификат: публичный 80 → VPS:28080 только для проверки Certbot.</text><text x="40" y="444" fill="#aebed5" font-family="Segoe UI, Arial, sans-serif" font-size="20" font-weight="400" text-anchor="start">FRP подключается с VPS к AFRP:7000; второй VPS не нужен.</text><text x="40" y="476" fill="#95a8c0" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="600" text-anchor="start">СХЕМАТИЧНАЯ ИЛЛЮСТРАЦИЯ  •  НЕ РЕАЛЬНЫЕ КЛЮЧИ ИЛИ СКРИНШОТЫ</text></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="688" viewBox="0 0 1080 688" role="img" aria-label="AFRP Telemt WEB Website: архитектура, HTTPS, FRP, Caddy, Telemt, локальный сайт, Certbot и API">
+<defs>
+<linearGradient id="bg" x2="1" y2="1"><stop stop-color="#0e162a"/><stop offset="1" stop-color="#182e45"/></linearGradient>
+<marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0 0L6 3L0 6Z" fill="#63d9d4"/></marker>
+<marker id="goldArrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0 0L6 3L0 6Z" fill="#e1ba7d"/></marker>
+</defs>
+<rect width="1080" height="688" rx="18" fill="url(#bg)"/>
+<g font-family="Segoe UI, Arial, sans-serif">
+<circle cx="42" cy="39" r="13" fill="#e1ba7d"/><circle cx="49" cy="34" r="12" fill="#0e162a"/>
+<text x="70" y="46" font-size="18" fill="#e1ba7d" font-weight="700" letter-spacing="1">AFRP + TELEMT WEB + WEBSITE</text>
+<text x="1040" y="46" font-size="18" fill="#8da8c2" text-anchor="end">01 / ARCHITECTURE</text>
+<text x="38" y="96" font-size="35" font-weight="700" fill="#f3f7ff">Как устроена вся система</text>
+<text x="40" y="129" font-size="20" fill="#b9c9de">Один VPS • публичный HTTPS • приватные службы и данные</text>
+<!-- main route -->
+<rect x="36" y="171" width="180" height="205" rx="14" fill="#1b304a" stroke="#3b5471"/>
+<text x="126" y="208" font-size="21" font-weight="700" fill="#f2f7ff" text-anchor="middle">КЛИЕНТ</text>
+<rect x="88" y="231" width="76" height="72" rx="8" fill="#102037" stroke="#63d9d4" stroke-width="2"/>
+<path d="M71 310h110l-9 10H80Z" fill="#63d9d4"/><text x="126" y="258" text-anchor="middle" fill="#d2e9ed" font-size="12">Telegram</text><text x="126" y="279" text-anchor="middle" fill="#d2e9ed" font-size="12">Browser</text>
+<text x="126" y="350" font-size="18" fill="#b9c9de" text-anchor="middle">HTTPS :443</text>
+<line x1="220" y1="273" x2="261" y2="273" stroke="#63d9d4" stroke-width="3" marker-end="url(#arrow)"/>
+<rect x="264" y="171" width="222" height="205" rx="14" fill="#1e3c4b" stroke="#63d9d4" stroke-width="1.5"/>
+<text x="375" y="211" font-size="28" font-weight="700" fill="#63d9d4" text-anchor="middle">AFRP</text>
+<text x="375" y="245" font-size="16" fill="#f2f7ff" text-anchor="middle">ДОМЕННОЕ_ИМЯ</text>
+<text x="375" y="272" font-size="16" fill="#b9c9de" text-anchor="middle">IP_УЗЛА</text>
+<text x="375" y="306" font-size="18" fill="#e1ba7d" text-anchor="middle">443 → HTTPS</text>
+<text x="375" y="334" font-size="18" fill="#e1ba7d" text-anchor="middle">80 → HTTP-01</text>
+<line x1="490" y1="273" x2="536" y2="273" stroke="#63d9d4" stroke-width="3" marker-end="url(#arrow)"/>
+<!-- VPS enclosure -->
+<rect x="540" y="151" width="504" height="254" rx="15" fill="#17283c" stroke="#e1ba7d" stroke-width="1.5"/>
+<text x="561" y="184" font-size="20" font-weight="700" fill="#e1ba7d">VPS / FRPC</text>
+<rect x="558" y="201" width="215" height="119" rx="12" fill="#223952" stroke="#486581"/>
+<text x="665" y="232" font-size="25" font-weight="700" fill="#f2f7ff" text-anchor="middle">Caddy</text>
+<text x="665" y="263" font-size="17" fill="#b9c9de" text-anchor="middle">127.0.0.1:28443</text>
+<text x="665" y="291" font-size="17" fill="#63d9d4" text-anchor="middle">TLS termination</text>
+<line x1="775" y1="262" x2="806" y2="262" stroke="#63d9d4" stroke-width="3" marker-end="url(#arrow)"/>
+<rect x="810" y="201" width="216" height="119" rx="12" fill="#223952" stroke="#486581"/>
+<text x="918" y="232" font-size="24" font-weight="700" fill="#f2f7ff" text-anchor="middle">Telemt WEB</text>
+<text x="918" y="263" font-size="17" fill="#b9c9de" text-anchor="middle">127.0.0.1:18080</text>
+<text x="918" y="291" font-size="17" fill="#63d9d4" text-anchor="middle">HTTP / WEB</text>
+<rect x="558" y="338" width="468" height="52" rx="10" fill="#20354b" stroke="#3d5672"/>
+<text x="792" y="370" font-size="18" fill="#e8f0fa" text-anchor="middle">Telegram-трафик  •  Локальный сайт /srv/telemt-web</text>
+<!-- control path -->
+<line x1="540" y1="420" x2="375" y2="420" stroke="#e1ba7d" stroke-width="2" marker-end="url(#goldArrow)" stroke-dasharray="7 4"/>
+<text x="460" y="446" font-size="16" fill="#e1ba7d" text-anchor="middle">VPS → AFRP:7000/TCP</text>
+<!-- auxiliary boxes -->
+<rect x="36" y="475" width="488" height="154" rx="14" fill="#1a2d43" stroke="#50647c"/>
+<text x="56" y="511" font-size="22" font-weight="700" fill="#e1ba7d">🔒  Certbot / Let's Encrypt</text>
+<text x="56" y="545" font-size="18" fill="#e8f0fa">AFRP:80 → 127.0.0.1:28080</text>
+<text x="56" y="572" font-size="17" fill="#b9c9de">HTTP-01, автоматическое продление по таймеру.</text>
+<text x="56" y="600" font-size="17" fill="#b9c9de">Сертификат и приватный ключ хранятся на VPS.</text>
+<rect x="540" y="475" width="504" height="154" rx="14" fill="#1a2d43" stroke="#50647c"/>
+<text x="560" y="511" font-size="22" font-weight="700" fill="#63d9d4">API управления (по желанию)</text>
+<text x="560" y="545" font-size="18" fill="#e8f0fa">127.0.0.1:19091 • Bearer token</text>
+<text x="560" y="572" font-size="17" fill="#b9c9de">Создание, список, ссылки и доступ клиентов.</text>
+<text x="560" y="600" font-size="17" fill="#b9c9de">Не публикуется через туннель.</text>
+<text x="40" y="663" font-size="13" fill="#8da8c2" letter-spacing=".6">ЛОКАЛЬНЫЕ ПОРТЫ НЕ ОТКРЫВАЮТСЯ НАРУЖУ • КЛЮЧИ И САЙТ СОХРАНЯЮТСЯ НА VPS</text>
+</g></svg>

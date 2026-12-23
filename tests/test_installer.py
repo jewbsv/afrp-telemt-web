@@ -190,3 +190,14 @@ for fail in (False,True):
         else:
             assert run.returncode==0 and "user001" in tomllib.loads(p.read_text())["access"]["users"] and len(restarts)==1, (run.stdout,run.stderr)
 print("PASS: add-user command and failed-health rollback with simulated services.")
+
+# API is optional; when selected the config must be authenticated and loopback-only.
+with tempfile.TemporaryDirectory() as d:
+    p=Path(d)/"enabled.toml"; fixture=Path(d)/"api-config.sh"
+    fixture.write_text(prefix+"\nwrite_fresh_config \"$1\" web-example.usc.frps.uk 192.0.2.10 00000000000000000000000000000001 \"$2\" true \"$3\"\n")
+    token="a"*64
+    subprocess.run(["bash",str(fixture),str(p),d,token],check=True,env=dict(os.environ,TESTROOT=d))
+    config=tomllib.loads(p.read_text())
+    assert config["server"]["api"]=={"enabled":True,"listen":"127.0.0.1:19091","whitelist":["127.0.0.1/32"],"auth_header":"Bearer "+token,"read_only":False}
+    assert config["web"]["carrier"]=="https"
+print("PASS: optional local authenticated API; default disabled and WEB parameters retained.")

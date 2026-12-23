@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Aurélune — a concept in elevated skincare, thoughtfully curated facial rituals and moments of quiet luxury.">
+  <meta name="theme-color" content="#f9f4ed">
+  <title>Aurélune | The Skin Atelier</title>
+  <style>
+    :root {
+      --ivory: #faf6f0;
+      --pale: #f0e5d9;
+      --ink: #34251f;
+      --muted: #695b51;
+      --gold: #8e6e45;
+      --line: #ded0c0;
+      --dark: #36251f;
+      --serif: "Bodoni 72", "Bodoni Moda", Didot, "Times New Roman", Georgia, serif;
+      --sans: "Helvetica Neue", Arial, sans-serif;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body { margin: 0; background: var(--ivory); color: var(--ink); font-family: var(--sans); font-size: 15px; line-height: 1.65; }
+    a { color: inherit; text-decoration: none; }
+    button, summary, a { -webkit-tap-highlight-color: transparent; }
+    a:focus-visible, summary:focus-visible { outline: 2px solid #b58b58; outline-offset: 6px; }
+    img { display: block; max-width: 100%; }
+    h1, h2, h3, p { margin: 0; }
+    h1, h2, h3 { font-family: var(--serif); font-weight: 400; }
+    .wrap { width: min(100% - 112px, 1300px); margin-inline: auto; }
+    .eyebrow { font-size: 10px; text-transform: uppercase; letter-spacing: .25em; font-weight: 600; color: var(--gold); }
+    .announcement { padding: 8px 18px; background: var(--dark); color: #f5eade; text-align: center; font-size: 10px; text-transform: uppercase; letter-spacing: .22em; }
+    .header { border-bottom: 1px solid var(--line); }
+    .header-inner { min-height: 92px; display: flex; justify-content: space-between; align-items: center; gap: 34px; }
+    .logo { display: inline-flex; flex-direction: column; flex-shrink: 0; width: max-content; line-height: 1; text-align: center; }
+    .logo-name { font: 400 35px / 1 var(--serif); letter-spacing: -.035em; }
+    .logo-sub { margin-top: 5px; font-size: 8px; text-transform: uppercase; letter-spacing: .37em; color: var(--gold); }
+    nav { display: flex; align-items: center; gap: clamp(20px, 2.8vw, 42px); }
+    nav a, .nav-action { font-size: 10px; font-weight: 600; letter-spacing: .15em; text-transform: uppercase; }
+    nav a { color: var(--muted); white-space: nowrap; }
+    nav a:hover { color: var(--ink); }
+    .nav-action { white-space: nowrap; flex-shrink: 0; padding: 11px 20px; border: 1px solid #b79b7e; transition: background .2s, color .2s; }
+    .nav-action:hover { background: var(--ink); border-color: var(--ink); color: var(--ivory); }
+    .hero { display: grid; grid-template-columns: 1.02fr .98fr; align-items: stretch; min-height: 690px; }
+    .hero-copy { display: flex; align-items: center; padding: 75px clamp(36px, 6vw, 96px) 80px max(56px, calc((100vw - 1300px)/2)); position: relative; }
+    .hero-copy::before { content: ""; height: 45px; width: 1px; background: #bda07e; position: absolute; top: 0; left: max(56px, calc((100vw - 1300px)/2)); }
+    .hero-content { max-width: 580px; }
+    .hero h1 { font-size: clamp(55px, 6.25vw, 96px); line-height: .96; letter-spacing: -.045em; margin: 25px 0 30px; }
+    .hero h1 em { font-weight: 400; color: var(--gold); }
+    .hero-description { max-width: 420px; color: var(--muted); font-size: 16px; }
+    .button { display: inline-flex; align-items: center; justify-content: space-between; gap: 34px; padding: 15px 25px; background: var(--dark); color: #fffaf3; letter-spacing: .17em; font-size: 10px; text-transform: uppercase; font-weight: 600; border: 1px solid var(--dark); min-height: 50px; transition: background .2s, color .2s; }
+    .button:hover { background: transparent; color: var(--ink); }
+    .button .arrow { font-family: var(--sans); font-size: 19px; line-height: 1; font-weight: 400; }
+    .hero .button { margin-top: 34px; }
+    .hero-note { display: flex; align-items: center; gap: 11px; margin-top: 48px; color: var(--muted); font-family: var(--serif); font-size: 17px; font-style: italic; }
+    .hero-note::before { content: ""; height: 1px; width: 29px; background: #bf9b74; }
+    .hero-image { position: relative; min-height: 690px; overflow: hidden; background: #c2a184; }
+    .hero-image > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 38%; }
+    .hero-image::after { content: ""; position: absolute; inset: 20px; border: 1px solid #fff9eb80; pointer-events: none; }
+    .image-caption { position: absolute; z-index: 1; bottom: 42px; right: 41px; color: #fff9eb; text-transform: uppercase; font-size: 9px; font-weight: 600; letter-spacing: .28em; text-shadow: 0 1px 5px #34241d; }
+    .ribbon { padding: 15px 20px; background: #ebe0d2; text-align: center; display: flex; align-items: center; justify-content: center; gap: clamp(16px, 4vw, 56px); color: #6f5947; border-bottom: 1px solid var(--line); }
+    .ribbon span { text-transform: uppercase; font-size: 10px; font-weight: 600; letter-spacing: .21em; }
+    .ribbon .spark { font-family: var(--serif); color: #a68a62; font-size: 17px; font-weight: 400; }
+    .rituals { padding: 93px 0 100px; }
+    .section-heading { display: flex; justify-content: space-between; align-items: end; gap: 30px; margin-bottom: 39px; }
+    h2 { font-size: clamp(42px, 4.7vw, 68px); line-height: 1.05; letter-spacing: -.035em; margin-top: 11px; }
+    .section-heading > p { max-width: 340px; color: var(--muted); }
+    .ritual-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+    .ritual { padding: 36px 36px 34px; border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 267px; }
+    .ritual:first-child { padding-left: 0; }
+    .ritual:last-child { padding-right: 0; border-right: none; }
+    .ritual-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+    .ritual-no { color: #ae8c67; font: italic 22px var(--serif); }
+    .time { font-size: 10px; text-transform: uppercase; letter-spacing: .14em; color: var(--muted); }
+    .ritual h3 { font-size: 33px; letter-spacing: -.035em; margin-top: 21px; line-height: 1.1; }
+    .ritual p { color: var(--muted); margin: 13px 0 23px; }
+    .ritual-tag { margin-top: auto; font-size: 10px; letter-spacing: .15em; text-transform: uppercase; color: var(--gold); font-weight: 600; }
+    .studio { background: #efdfd2; display: grid; grid-template-columns: 1fr 1fr; min-height: 460px; }
+    .studio-photo { min-height: 460px; position: relative; overflow: hidden; background: #d3b39c; }
+    .studio-photo img { position: absolute; width: 100%; height: 100%; inset: 0; object-fit: cover; object-position: center; }
+    .studio-copy { display: flex; justify-content: center; align-items: center; padding: 70px clamp(32px, 6vw, 90px); }
+    .studio-copy > div { max-width: 460px; }
+    .studio h2 { margin: 15px 0 24px; }
+    .studio p { color: var(--muted); margin-bottom: 16px; }
+    .link { display: inline-flex; align-items: center; gap: 12px; border-bottom: 1px solid #a68a69; padding-bottom: 3px; text-transform: uppercase; font-size: 10px; font-weight: 600; letter-spacing: .16em; margin-top: 8px; }
+    .link:hover { border-bottom-color: var(--ink); }
+    .faq { display: grid; grid-template-columns: 1fr 1.15fr; align-items: start; gap: 84px; padding: 88px 0 96px; }
+    .faq h2 { max-width: 480px; }
+    .faq-intro { color: var(--muted); margin-top: 18px; max-width: 300px; }
+    .faq-list { border-top: 1px solid var(--line); }
+    .faq-list details { border-bottom: 1px solid var(--line); padding: 0; }
+    summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 20px 2px; font-family: var(--serif); font-size: 23px; line-height: 1.2; }
+    summary::-webkit-details-marker { display: none; }
+    summary::after { content: "+"; color: var(--gold); font: 400 24px/1 var(--sans); }
+    details[open] summary::after { content: "−"; }
+    details > p { color: var(--muted); padding: 0 30px 20px 2px; }
+    .footer { background: var(--dark); color: #f5e8dc; }
+    .footer-inner { display: flex; align-items: center; justify-content: space-between; gap: 30px; padding: 52px 0 37px; }
+    .footer .logo-sub { color: #dfc5a5; }
+    .footer .logo-name { font-size: 42px; }
+    .footer p { color: #d5c1ae; font-size: 12px; max-width: 370px; text-align: right; }
+    .footer-bar { border-top: 1px solid #71594b; display: flex; justify-content: space-between; align-items: center; gap: 20px; padding: 17px 0; text-transform: uppercase; font-size: 9px; letter-spacing: .15em; color: #ded0c0; }
+    @media (max-width: 900px) {
+      .wrap { width: calc(100% - 64px); }
+      .header-inner { min-height: 80px; gap: 25px; }
+      nav { gap: 20px; }
+      .hero-copy { padding: 70px 32px 65px; }
+      .hero-copy::before { left: 32px; }
+      .hero, .hero-image { min-height: 580px; }
+      .hero h1 { font-size: clamp(52px, 7vw, 70px); }
+      .ritual { padding-inline: 23px; }
+      .ritual h3 { font-size: 29px; }
+      .studio-copy { padding: 55px 36px; }
+      .faq { gap: 45px; }
+    }
+    @media (max-width: 680px) {
+      .wrap { width: calc(100% - 44px); }
+      .announcement { font-size: 9px; letter-spacing: .16em; }
+      .header-inner { min-height: 0; flex-wrap: wrap; padding: 18px 0 12px; gap: 19px 12px; }
+      .logo-name { font-size: 30px; }
+      .logo-sub { font-size: 7px; }
+      nav { order: 3; flex: 0 0 100%; display: flex; justify-content: center; gap: 30px; border-top: 1px solid var(--line); padding-top: 12px; }
+      nav a { font-size: 9px; }
+      .nav-action { order: 2; margin-left: auto; padding: 9px 13px; font-size: 9px; }
+      .hero { display: flex; flex-direction: column; min-height: 0; }
+      .hero-copy { padding: 55px 24px 44px; }
+      .hero-copy::before { left: 24px; height: 28px; }
+      .hero h1 { font-size: clamp(52px, 11vw, 78px); margin: 20px 0 21px; }
+      .hero-description { font-size: 14px; }
+      .hero .button { margin-top: 27px; padding: 13px 20px; min-height: 46px; }
+      .hero-note { margin-top: 24px; font-size: 15px; }
+      .hero-image { min-height: 500px; height: min(116vw, 560px); }
+      .hero-image::after { inset: 13px; }
+      .image-caption { bottom: 29px; right: 29px; }
+      .ribbon { gap: 10px; padding: 13px 12px; }
+      .ribbon span { font-size: 8px; letter-spacing: .12em; }
+      .ribbon .spark { font-size: 13px; }
+      .rituals { padding: 58px 0 65px; }
+      .section-heading { display: block; margin-bottom: 27px; }
+      .section-heading > p { margin-top: 15px; }
+      h2 { font-size: 47px; }
+      .ritual-grid { display: block; }
+      .ritual { border-right: 0; border-bottom: 1px solid var(--line); padding: 27px 0; min-height: 0; }
+      .ritual:last-child { border-bottom: 0; }
+      .ritual h3 { margin-top: 13px; font-size: 31px; }
+      .ritual p { margin: 11px 0 18px; }
+      .studio { display: flex; flex-direction: column; min-height: 0; }
+      .studio-photo { min-height: 330px; height: 75vw; max-height: 420px; }
+      .studio-copy { padding: 52px 25px 55px; justify-content: start; }
+      .faq { display: block; padding: 58px 0 66px; }
+      .faq-list { margin-top: 30px; }
+      .faq summary { font-size: 21px; }
+      .footer-inner { display: block; padding: 42px 0 30px; }
+      .footer p { text-align: left; padding-top: 24px; }
+      .footer-bar { font-size: 8px; letter-spacing: .08em; }
+    }
+    @media (max-width: 360px) {
+      .wrap { width: calc(100% - 36px); }
+      nav { gap: 19px; }
+      .hero-copy { padding-inline: 18px; }
+      .hero-copy::before { left: 18px; }
+      .hero-image { min-height: 400px; }
+      .ribbon span { font-size: 7px; }
+    }
+    @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, *::before, *::after { transition: none !important; } }
+  </style>
+</head>
+<body id="top">
+  <div class="announcement">A slower kind of beauty &nbsp;·&nbsp; The art of intentional skincare</div>
+  <header class="header">
+    <div class="wrap header-inner">
+      <a class="logo" href="#top" aria-label="Aurélune home"><span class="logo-name">Aurélune</span><span class="logo-sub">The Skin Atelier</span></a>
+      <nav aria-label="Main navigation">
+        <a href="#rituals">Rituals</a>
+        <a href="#studio">Our philosophy</a>
+        <a href="#questions">Journal</a>
+      </nav>
+      <a class="nav-action" href="#rituals">Explore rituals &nbsp;→</a>
+    </div>
+  </header>
+  <main>
+    <section class="hero" aria-labelledby="heading">
+      <div class="hero-copy">
+        <div class="hero-content">
+          <div class="eyebrow">01 &nbsp; / &nbsp; A new skin philosophy</div>
+          <h1 id="heading">Skin is art.<br>Care is <em>ritual.</em></h1>
+          <p class="hero-description">Discover a considered approach to skin, where thoughtful facial rituals meet the quiet pleasure of being cared for.</p>
+          <a class="button" href="#rituals">Discover the rituals <span class="arrow" aria-hidden="true">→</span></a>
+          <p class="hero-note">A little time, just for you.</p>
+        </div>
+      </div>
+      <div class="hero-image">
+        <img src="assets/hero.webp" alt="Woman with luminous skin in a silk robe, surrounded by warm sunlight." width="1000" height="1250" fetchpriority="high">
+        <span class="image-caption">The beauty of balance</span>
+      </div>
+    </section>
+    <div class="ribbon" aria-label="Our principles">
+      <span>Thoughtful touch</span><span class="spark" aria-hidden="true">✦</span><span>Individual rituals</span><span class="spark" aria-hidden="true">✦</span><span>Quiet luxury</span>
+    </div>
+    <section class="wrap rituals" id="rituals" aria-labelledby="rituals-title">
+      <div class="section-heading">
+        <div>
+          <div class="eyebrow">02 &nbsp; / &nbsp; The collection</div>
+          <h2 id="rituals-title">Rituals for radiant skin.</h2>
+        </div>
+        <p>Three thoughtfully styled experiences, each rooted in comfort, gentle attention and the pleasure of slowing down.</p>
+      </div>
+      <div class="ritual-grid">
+        <article class="ritual">
+          <div class="ritual-top"><span class="ritual-no">01.</span><span class="time">45 minutes</span></div>
+          <h3>The Luminous Facial</h3>
+          <p>A gentle cleanse, comforting massage and hydrating finish, for a fresh, dewy-looking complexion.</p>
+          <div class="ritual-tag">Hydration · glow</div>
+        </article>
+        <article class="ritual">
+          <div class="ritual-top"><span class="ritual-no">02.</span><span class="time">60 minutes</span></div>
+          <h3>The Velvet Reset</h3>
+          <p>A calming facial ritual with a soft mask and slow, delicate touch. Designed for a moment of stillness.</p>
+          <div class="ritual-tag">Comfort · calm</div>
+        </article>
+        <article class="ritual">
+          <div class="ritual-top"><span class="ritual-no">03.</span><span class="time">75 minutes</span></div>
+          <h3>The Golden Hour</h3>
+          <p>An extended facial experience, combining nourishing textures with a leisurely face and neck massage.</p>
+          <div class="ritual-tag">Nourish · unwind</div>
+        </article>
+      </div>
+    </section>
+    <section class="studio" id="studio" aria-labelledby="studio-title">
+      <div class="studio-photo">
+        <img src="assets/treatment.webp" alt="An elegant facial treatment room with a curved cream bed, soft linen and warm sunlight." width="1100" height="733" loading="eager">
+      </div>
+      <div class="studio-copy">
+        <div>
+          <div class="eyebrow">03 &nbsp; / &nbsp; The atelier</div>
+          <h2 id="studio-title">An hour that<br><em>belongs to you.</em></h2>
+          <p>Soft linen, warm light and the subtle scent of botanicals. A space imagined for taking a breath, leaving the noise behind and returning to yourself.</p>
+          <p>Our concept celebrates beauty without urgency, welcoming the simple, sensory joy of a skincare ritual.</p>
+          <a href="#questions" class="link">Get to know the atelier <span aria-hidden="true">→</span></a>
+        </div>
+      </div>
+    </section>
+    <section class="wrap faq" id="questions" aria-labelledby="questions-title">
+      <div>
+        <div class="eyebrow">04 &nbsp; / &nbsp; The journal</div>
+        <h2 id="questions-title">A thoughtful first visit.</h2>
+        <p class="faq-intro">A few notes to help you imagine the Aurélune experience.</p>
+      </div>
+      <div class="faq-list">
+        <details open>
+          <summary>Which ritual is right for me?</summary>
+          <p>The ritual descriptions are designed around preferences: hydration, comfort or a longer moment to unwind. A real practitioner can help you choose an experience suited to your skin.</p>
+        </details>
+        <details>
+          <summary>How should I prepare?</summary>
+          <p>Arrive with a gentle skincare routine in mind. In a real appointment, share any sensitivities, allergies or recent skin treatments with your practitioner beforehand.</p>
+        </details>
+        <details>
+          <summary>Can I book an appointment online?</summary>
+          <p>Aurélune is a fictional studio concept. This demonstration does not accept reservations, payments or personal information.</p>
+        </details>
+      </div>
+    </section>
+  </main>
+  <footer class="footer">
+    <div class="wrap footer-inner">
+      <a href="#top" class="logo"><span class="logo-name">Aurélune</span><span class="logo-sub">The Skin Atelier</span></a>
+      <p>Quiet luxury, intentional care and the beauty of being present. A fictional skincare studio concept, illustrated with original generated imagery.</p>
+    </div>
+    <div class="wrap footer-bar"><span>Concept website · No real appointments</span><a href="#top">Back to top ↑</a></div>
+  </footer>
+</body>
+</html>

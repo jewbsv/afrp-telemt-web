@@ -1,4 +1,4 @@
-# Allowlist: only documentation, installer and reviewed templates/tests are tracked.
+# Allowlist: code, public documentation, examples, tests and public demo website only.
 *
 !.gitignore
 !README.md
@@ -11,3 +11,8 @@
 !docs/beginner-guide.md
 !docs/images/
 !docs/images/*.svg
+!site/
+!site/index.html
+!site/assets/
+!site/assets/hero.webp
+!site/assets/treatment.webp
