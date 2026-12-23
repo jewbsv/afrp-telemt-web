@@ -19,11 +19,19 @@ TIMER=telemt-afrp-renew.timer
 FRP_VERSION=0.72.0
 CADDY_VERSION=2.11.9
 die(){ printf 'Ошибка: %s\n' "$*" >&2; exit 1; }
+port_free(){
+  local result
+  result=$(ss -Hltn "sport = :$1") || die "Не удалось проверить порт $1"
+  [[ -z $result ]] || die "Порт $1 занят"
+}
 check(){
-  for s in telemt-web.service "$FRP" "$CADDY" "$TIMER"; do
-    printf '%s: %s / %s\n' "$s" "$(systemctl is-active "$s" 2>/dev/null || true)" "$(systemctl is-enabled "$s" 2>/dev/null || true)"
+  local failed=0 active enabled svc h code local_code
+  for svc in telemt-web.service "$FRP" "$CADDY" "$TIMER"; do
+    active=$(systemctl is-active "$svc" 2>/dev/null || true)
+    enabled=$(systemctl is-enabled "$svc" 2>/dev/null || true)
+    printf '%s: %s / %s\n' "$svc" "$active" "$enabled"
+    [[ $active = active && $enabled = enabled ]] || failed=1
   done
-  local h
   h=$(python3 - "$P" <<'PY'
 import sys,tomllib
 with open(sys.argv[1],'rb') as f: c=tomllib.load(f)
@@ -32,12 +40,15 @@ print(v[0]['host'])
 PY
   )
   printf 'WEB домен: %s\n' "$h"
-  getent ahostsv4 "$h" | awk '{print $1}' | sort -u
-  local code
-  code=$(curl -fsS --noproxy '*' --connect-timeout 5 --max-time 15 -o /dev/null -w '%{http_code}' "https://$h/")
-  printf 'HTTPS=%s\n' "$code"
-  [[ $code = 200 ]] || die "Неожиданный внешний HTTP-статус $code"
-  systemctl list-timers "$TIMER" --no-pager
+  getent ahostsv4 "$h" | awk '{print $1}' | sort -u || true
+  if dns_matches "$h"; then echo 'DNS соответствует public_addr'; else echo 'DNS не соответствует public_addr: требуется ручная проверка' >&2; failed=1; fi
+  local_code=$(curl -sS --noproxy '*' --connect-timeout 3 --max-time 5 -o /dev/null -w '%{http_code}' -H "Host: $h" http://127.0.0.1:18080/ 2>/dev/null || true)
+  code=$(curl -sS --noproxy '*' --connect-timeout 5 --max-time 15 -o /dev/null -w '%{http_code}' "https://$h/" 2>/dev/null || true)
+  printf 'Локальный HTTP=%s; HTTPS=%s\n' "$local_code" "$code"
+  [[ $local_code = 200 && $code = 200 ]] || failed=1
+  api_check || failed=1
+  systemctl list-timers "$TIMER" --no-pager || failed=1
+  [[ $failed = 0 ]] || die 'Одна или несколько проверок не пройдены'
 }
 # Fetch a pinned official release and validate the SHA256 published by GitHub.
 fetch(){
@@ -235,6 +246,17 @@ EOF
     api_check
   fi
 }
+dns_matches(){
+  python3 - "$P" "$1" <<'PY'
+import socket,sys,tomllib
+with open(sys.argv[1],"rb") as f: v=tomllib.load(f)["web"]["vhosts"]
+assert len(v)==1 and v[0]["host"]==sys.argv[2] and v[0]["public_addr"].endswith(":443")
+address=v[0]["public_addr"].rsplit(":",1)[0]
+try: ips={a[4][0] for a in socket.getaddrinfo(sys.argv[2],443,socket.AF_INET)}
+except OSError: sys.exit(1)
+sys.exit(0 if ips=={address} else 1)
+PY
+}
 # Explicit update mode: no credential prompts or config writes.
 version_action(){
   local installed=${1#v} target=${2#v} first
@@ -248,7 +270,7 @@ health(){
   for ((i=0;i<tries;i++)); do
     if systemctl is-active --quiet telemt-web.service && systemctl is-active --quiet "$FRP" &&
        systemctl is-active --quiet "$CADDY" && systemctl is-active --quiet "$TIMER" &&
-       [[ $(curl -sS --max-time 3 -o /dev/null -w '%{http_code}' -H "Host: $h" http://127.0.0.1:18080/ 2>/dev/null || true) = 200 ]] &&
+       [[ $(curl -sS --noproxy '*' --max-time 3 -o /dev/null -w '%{http_code}' -H "Host: $h" http://127.0.0.1:18080/ 2>/dev/null || true) = 200 ]] &&
        [[ $(curl -sS --noproxy '*' --connect-timeout 4 --max-time 6 -o /dev/null -w '%{http_code}' "https://$h/" 2>/dev/null || true) = 200 ]]; then return 0; fi
     sleep 1
   done
@@ -284,6 +306,8 @@ assert any(p.get('type')=='https' and p.get('subdomain')==sub and p.get('localIP
 print(h)
 PY
 )
+    dns_matches "$h" || die 'DNS изменился; обновление отменено до ручной проверки'
+    api_check || die 'Исходная проверка API не прошла; обновление отменено'
     health "$h" 3 || die 'Исходная проверка не прошла; обновление отменено'
     vfrp=$("$D/frpc" -v | awk 'NR==1 {print $1}')
     vcaddy=$("$D/caddy" version | awk 'NR==1 {print $1}')
@@ -308,7 +332,7 @@ PY
         if [[ $changed_frp = 1 ]]; then cp -a "$backup/frpc" "$stage/restore-frpc" && mv -f "$stage/restore-frpc" "$D/frpc" && systemctl restart "$FRP" || failed=1; fi
         if [[ $changed_caddy = 1 ]]; then cp -a "$backup/caddy" "$stage/restore-caddy" && mv -f "$stage/restore-caddy" "$D/caddy" && systemctl restart "$CADDY" || failed=1; fi
         if [[ $changed_telemt = 1 ]]; then cp -a "$backup/telemt" "$TELEMT_DIR/.afrp-restore-telemt-$" && mv -f "$TELEMT_DIR/.afrp-restore-telemt-$" "$TELEMT_DIR/telemt" && systemctl restart "$TELEMT" || failed=1; fi
-        if [[ $changed_frp = 1 || $changed_caddy = 1 || $changed_telemt = 1 ]]; then health "$h" 15 || failed=1; fi
+        if [[ $changed_frp = 1 || $changed_caddy = 1 || $changed_telemt = 1 ]]; then health "$h" 15 || failed=1; api_check || failed=1; fi
         if [[ $failed = 1 ]]; then echo "ВНИМАНИЕ: откат требует ручной проверки. Резерв: $backup" >&2; rc=1; fi
       fi
       [[ $stage = "$D"/.update.* ]] && rm -rf -- "$stage"
@@ -334,6 +358,7 @@ PY
       cp -a "$D/caddy" "$stage/next-caddy"; cat "$stage/caddy" > "$stage/next-caddy"
     fi
     if [[ $a_telemt = upgrade ]]; then
+      cp -a -- "$P" "$backup/managed.toml"
       download_component telemt
       [[ $(version_action "$(./telemt --version | awk 'NR==1 {print $NF}')" "$TELEMT_VERSION") = same ]] || die 'Версия скачанного Telemt не совпала'
       cp -a "$TELEMT_DIR/telemt" "$backup/telemt"
@@ -346,6 +371,7 @@ PY
     if [[ $a_caddy = upgrade ]]; then changed_caddy=1; mv -f "$stage/next-caddy" "$D/caddy"; systemctl restart "$CADDY"; fi
     if [[ $a_telemt = upgrade ]]; then changed_telemt=1; mv -f "$TELEMT_DIR/.afrp-next-telemt-$" "$TELEMT_DIR/telemt"; systemctl restart "$TELEMT"; fi
     health "$h" || die 'Внешняя проверка после обновления не прошла'
+    api_check || die 'Проверка API после обновления не прошла'
     [[ $(sha256sum "$D/frpc.toml" "$D/Caddyfile") = "$before" ]] || die 'Настройки изменились параллельно'
     completed=1
     echo 'Обновление успешно. Домен, Client Secret, сертификат и конфигурация не заменялись.'
@@ -495,13 +521,11 @@ elif [[ ! -e $TELEMT_DIR && ! -e $STATE && ! -e $SITE && ! -e /etc/systemd/syste
   for file in index.html assets/hero.webp assets/treatment.webp; do
     [[ -s $SITE_SOURCE/$file && -f $SITE_SOURCE/$file && ! -L $SITE_SOURCE/$file ]] || die "Отсутствует обычный файл сайта: $file"
   done
-  [[ -z $(ss -Hltn 'sport = :18080') ]] || die 'Порт 18080 уже занят'
+  port_free 18080
 else
   die 'Обнаружена неполная или другая установка Telemt; ничего не перезаписываем'
 fi
-for p in 28080 28443; do
-  [[ -z $(ss -Hltn "sport = :$p") ]] || die "Порт $p занят"
-done
+for p in 28080 28443; do port_free "$p"; done
 exec 9>/run/lock/telemt-afrp-install.lock
 flock -n 9 || die 'Установщик уже работает'
 OLD=; OLD_ADDR=
@@ -549,7 +573,7 @@ if [[ $fresh = 1 ]]; then
     *) die 'Ответьте y или n';;
   esac
   if [[ $ENABLE_API = true ]]; then
-    [[ -z $(ss -Hltn 'sport = :19091') ]] || die 'Порт API 19091 занят'
+    port_free 19091
     echo 'API будет доступен только на 127.0.0.1:19091 с отдельной авторизацией.'
   else echo 'API выключен; доступны локальные команды управления.'; fi
 fi

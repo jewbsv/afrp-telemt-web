@@ -1,6 +1,7 @@
 # Allowlist: code, public documentation, examples, tests and public demo website only.
 *
 !.gitignore
+!.gitattributes
 !README.md
 !install-afrp-web.sh
 !templates/

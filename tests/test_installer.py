@@ -66,6 +66,8 @@ curl(){
   fi
 }
 sleep(){ :; }
+dns_matches(){ return 0; }
+api_check(){ return 0; }
 download_component(){
   case "$1" in
     frpc)  printf '#!/bin/sh\nif [ "$1" = verify ]; then exit 0; fi\necho %s\n' "$FRP_VERSION" > frpc ;;
@@ -201,3 +203,101 @@ with tempfile.TemporaryDirectory() as d:
     assert config["server"]["api"]=={"enabled":True,"listen":"127.0.0.1:19091","whitelist":["127.0.0.1/32"],"auth_header":"Bearer "+token,"read_only":False}
     assert config["web"]["carrier"]=="https"
 print("PASS: optional local authenticated API; default disabled and WEB parameters retained.")
+
+# Simulate complete fresh installation and failure, using only private temporary paths.
+# No systemctl, network, OS users, or installed files on the host are touched.
+fresh_source=source
+for real,fake in (
+    ("/var/lib/telemt-afrp","$TESTROOT/afrp"),
+    ("/opt/telemt-web","$TESTROOT/telemt"),
+    ("/var/lib/telemt-web","$TESTROOT/state"),
+    ("/srv/telemt-web","$TESTROOT/website"),
+    ("/etc/systemd/system","$TESTROOT/units"),
+    ("/root/telemt-afrp-install-before.XXXXXX","$TESTROOT/install-backup.XXXXXX"),
+    ("/run/lock/telemt-afrp-install.lock","$TESTROOT/install.lock"),
+):
+    fresh_source=fresh_source.replace(real,fake)
+fresh_source=fresh_source.replace("[[ $EUID = 0 ]]","true")
+fresh_source=fresh_source.replace("[[ -t 0 ]]","true")
+fresh_source=fresh_source.replace("|| die 'Поддерживается x86_64'","|| die 'Поддерживается x86_64'")
+fresh_source=fresh_source.replace("[[ $EUID = 0 && -f $P ]]","[[ -f $P ]]")
+assert "/etc/systemd/system" not in fresh_source and "/root/telemt-afrp-install-before" not in fresh_source
+mock_install=r'''
+getent(){
+  if [[ $1 = ahostsv4 ]]; then echo "192.0.2.10 STREAM $2"; else return 2; fi
+}
+ss(){ return 0; }
+useradd(){ touch "$TESTROOT/user-created"; }
+userdel(){ rm -f "$TESTROOT/user-created"; }
+chown(){ return 0; }
+runuser(){ return 0; }
+systemd-analyze(){ return 0; }
+sleep(){ :; }
+certbot(){ return 0; }
+timeout(){ shift; "$@"; }
+curl(){ printf 200; }
+dns_matches(){ return 0; }
+api_check(){ echo "API fixture check"; return 0; }
+journalctl(){ printf '%s\n' 'start proxy success' 'start proxy success'; }
+systemctl(){
+  action=$1; shift
+  case "$action" in
+    daemon-reload|list-timers) return 0;;
+    show)
+      svc=$1
+      if [[ $* == *LoadState* ]]; then
+        if [[ -f $TESTROOT/units/$svc ]]; then echo loaded; else echo not-found; fi
+      elif [[ $* == *InvocationID* ]]; then echo fixture
+      elif [[ $* == *User* ]]; then echo telemt-web
+      else return 1; fi ;;
+    start|restart)
+      svc=$1
+      if [[ ${FAIL_STAGE:-} = caddy && $svc = "$CADDY" ]]; then return 1; fi
+      touch "$TESTROOT/active/$svc" ;;
+    enable)
+      if [[ ${1:-} = --now ]]; then shift; now=1; else now=0; fi
+      for svc in "$@"; do touch "$TESTROOT/enabled/$svc"; if [[ $now = 1 ]]; then touch "$TESTROOT/active/$svc"; fi; done ;;
+    disable|stop)
+      [[ ${1:-} != --now ]] || shift
+      for svc in "$@"; do rm -f "$TESTROOT/active/$svc" "$TESTROOT/enabled/$svc"; done ;;
+    is-active|is-enabled)
+      if [[ ${1:-} = --quiet ]]; then shift; quiet=1; else quiet=0; fi
+      if [[ $action = is-active ]]; then dir=active; label=active; else dir=enabled; label=enabled; fi
+      [[ -f $TESTROOT/$dir/$1 ]] || { [[ $quiet = 1 ]] || echo inactive; return 1; }
+      [[ $quiet = 1 ]] || echo "$label";;
+    *) return 1;;
+  esac
+}
+download_component(){
+  case "$1" in
+    frpc) printf '#!/bin/sh\necho %s\n' "$FRP_VERSION" > frpc ;;
+    caddy) printf '#!/bin/sh\nif [ "$1" = validate ]; then exit 0; fi\necho v%s\n' "$CADDY_VERSION" > caddy ;;
+    telemt) printf '#!/bin/sh\necho telemt %s\n' "$TELEMT_VERSION" > telemt ;;
+    *) return 1 ;;
+  esac
+  chmod 700 "$1"
+}
+'''
+mark='case "${1:-}" in\n  --help'
+assert mark in fresh_source
+fresh_source=fresh_source.replace(mark,mock_install+mark,1)
+for enable_api,fail in ((False,False),(True,False),(True,True)):
+    with tempfile.TemporaryDirectory() as d:
+        r=Path(d)
+        for folder in ("units","active","enabled","site/assets"): (r/folder).mkdir(parents=True,exist_ok=True)
+        for f in ("index.html","assets/hero.webp","assets/treatment.webp"): (r/"site"/f).write_text("public fixture")
+        harness=r/"install.sh"; harness.write_text(fresh_source)
+        answers="1\nweb-example\nfixture-id\nfixture-secret\n"+("y" if enable_api else "n")+"\nYES\n"
+        run=subprocess.run(["bash",str(harness)],input=answers,env=dict(os.environ,TESTROOT=d,FAIL_STAGE="caddy" if fail else ""),capture_output=True,text=True,timeout=30)
+        if fail:
+            assert run.returncode!=0 and not any((r/f).exists() for f in ("afrp","telemt","state","website","user-created")), (run.stdout,run.stderr)
+            assert not list((r/"units").iterdir()), "fresh rollback left service files"
+        else:
+            assert run.returncode==0,(run.stdout,run.stderr)
+            c=tomllib.loads((r/"state/managed.toml").read_text())
+            assert c["server"]["api"]["enabled"]==enable_api and len(c["access"]["users"])==1
+            assert c["web"]["carrier"]=="https"
+            assert all((r/"website"/f).read_text()=="public fixture" for f in ("index.html","assets/hero.webp","assets/treatment.webp"))
+            assert "tg://webproxy?" in run.stdout
+            assert len(list((r/"enabled").iterdir()))==4
+print("PASS: complete offline fresh-install paths with and without API, site copy, autostart, and rollback on failure.")
