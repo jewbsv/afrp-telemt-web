@@ -303,11 +303,117 @@ PY
     echo 'Обновление успешно. Домен, Client Secret, сертификат и конфигурация не заменялись.'
   )
 }
+list_users(){
+  [[ $EUID = 0 && -f $P ]] || die 'Требуется root и существующий WEB-конфиг'
+  python3 - "$P" <<'PY'
+import sys,tomllib
+with open(sys.argv[1],"rb") as f: c=tomllib.load(f)
+v=c["web"]["vhosts"]
+assert len(v)==1 and not v[0].get("base_path"), "Нужен один корневой WEB-vhost"
+users=c["access"]["users"]
+for p in v[0]["profiles"]:
+    print(f'{p["user"]}\t{p["secret_mode"]}\t'+("ключ сохранён" if p["user"] in users else "ключ отсутствует"))
+print("WEB-профилей:",len(v[0]["profiles"]))
+PY
+}
+add_user_config(){
+  python3 - "$1" "$2" "$3" <<'PY'
+import copy,os,re,secrets,stat,sys,tempfile,tomllib
+from pathlib import Path
+p,backup=map(Path,sys.argv[1:3])
+name=sys.argv[3]
+assert re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,62}",name), "Недопустимое имя"
+assert p.is_file() and not p.is_symlink(), "Нужен обычный файл конфигурации"
+original=(backup/"managed.toml").read_bytes()
+assert p.read_bytes()==original, "Конфигурация изменилась после создания резерва"
+s=original.decode("utf-8")
+before=tomllib.loads(s)
+assert before.get("server",{}).get("api",{}).get("enabled") is False, "Управление через файл разрешено только при явно отключённом API"
+v=before["web"]["vhosts"]
+assert len(v)==1 and v[0].get("host") and not v[0].get("base_path"), "Поддерживается один корневой WEB-vhost"
+users=before["access"]["users"]
+assert isinstance(users,dict) and isinstance(v[0]["profiles"],list), "Неожиданная структура WEB"
+assert name not in users and all(x["user"]!=name for x in v[0]["profiles"]), "Пользователь уже существует"
+secret=secrets.token_hex(16)
+while secret in users.values(): secret=secrets.token_hex(16)
+matches=list(re.finditer(r"(?m)^[ \t]*\[access\.users\][ \t]*(?:#[^\r\n]*)?(\r?\n)",s))
+assert len(matches)==1, "Не найдена единственная секция [access.users]"
+m=matches[0]; nl=m.group(1)
+new=s[:m.end()]+f'{name} = "{secret}"'+nl+s[m.end():]
+new+=nl+nl.join(["[[web.vhosts.profiles]]",f'user = "{name}"','secret_mode = "dd"',""])
+expected = copy.deepcopy(before)
+expected["access"]["users"][name]=secret
+expected["web"]["vhosts"][0]["profiles"].append({"user":name,"secret_mode":"dd"})
+assert tomllib.loads(new)==expected, "Изменились неожиданные параметры"
+updated=new.encode("utf-8")
+# Store exact intended bytes privately, allowing guarded rollback.
+after=backup/"managed.after.toml"
+with after.open("xb") as f: f.write(updated)
+after.chmod(0o600)
+st=p.stat(); fd,tmp=tempfile.mkstemp(prefix=".afrp-user-",dir=p.parent)
+try:
+    with os.fdopen(fd,"wb") as f:
+        f.write(updated); f.flush(); os.fsync(f.fileno())
+        os.fchown(f.fileno(),st.st_uid,st.st_gid)
+        os.fchmod(f.fileno(),stat.S_IMODE(st.st_mode))
+    assert p.read_bytes()==original, "Параллельное изменение, запись отменена"
+    os.replace(tmp,p)
+finally:
+    if os.path.exists(tmp): os.unlink(tmp)
+print("Профиль создан; существующие ключи и параметры WEB сохранены.")
+PY
+}
+add_user_existing(){
+  (
+    [[ $EUID = 0 && -f $P && ! -L $P ]] || die 'Требуется root и существующий WEB-конфиг'
+    local_name=${1:-}
+    [[ $local_name =~ ^[A-Za-z0-9][A-Za-z0-9_-]{0,62}$ ]] || die 'Укажите уникальное имя: --add-user user001'
+    exec 9>/run/lock/telemt-afrp-install.lock
+    flock -n 9 || die 'Уже выполняется установка, обновление или изменение профиля'
+    h=$(python3 - "$P" "$local_name" <<'PY'
+import sys,tomllib
+with open(sys.argv[1],"rb") as f: c=tomllib.load(f)
+assert c.get("server",{}).get("api",{}).get("enabled") is False, "При включённом API используйте действующий способ управления через API"
+v=c["web"]["vhosts"]
+assert len(v)==1 and not v[0].get("base_path") and v[0].get("host")
+assert sys.argv[2] not in c["access"]["users"] and all(p["user"]!=sys.argv[2] for p in v[0]["profiles"]), "Пользователь уже существует"
+print(v[0]["host"])
+PY
+)
+    health "$h" 3 || die 'Исходная проверка не прошла; ничего не изменено'
+    backup=$(mktemp -d /root/telemt-web-user-before.XXXXXX)
+    cp -a -- "$P" "$backup/managed.toml"
+    complete=0
+    user_cleanup(){
+      rc=$?; trap - EXIT; set +e
+      if [[ $complete = 0 && -f $backup/managed.after.toml ]] && ! cmp -s "$P" "$backup/managed.toml"; then
+        if cmp -s "$P" "$backup/managed.after.toml"; then
+          tmp=$(mktemp "$(dirname "$P")/.afrp-user-restore.XXXXXX")
+          if cp -a -- "$backup/managed.toml" "$tmp" && mv -f -- "$tmp" "$P" && systemctl restart "$TELEMT" && health "$h" 15; then echo 'Исходная конфигурация восстановлена.'
+          else echo "ВНИМАНИЕ: откат требует ручной проверки. Резерв: $backup" >&2; rc=1; fi
+        else
+          echo "ВНИМАНИЕ: конфигурация изменилась параллельно; автоматический откат не выполнен. Резерв: $backup" >&2; rc=1
+        fi
+      fi
+      echo "Резерв: $backup"
+      exit "$rc"
+    }
+    trap user_cleanup EXIT
+    add_user_config "$P" "$backup" "$local_name"
+    systemctl restart "$TELEMT"
+    health "$h" || die 'Новый профиль не прошёл проверку'
+    complete=1
+    echo 'Персональная ссылка (не публикуйте):'
+    print_link "$local_name"
+  )
+}
 case "${1:-}" in
-  --help|-h) echo 'sudo bash install-afrp-web.sh  |  sudo bash install-afrp-web.sh --check  |  sudo bash install-afrp-web.sh --update  |  sudo bash install-afrp-web.sh --link [username]'; exit 0 ;;
+  --help|-h) echo 'sudo bash install-afrp-web.sh  |  sudo bash install-afrp-web.sh --check  |  sudo bash install-afrp-web.sh --update  |  sudo bash install-afrp-web.sh --link [username]  |  sudo bash install-afrp-web.sh --list-users  |  sudo bash install-afrp-web.sh --add-user USER'; exit 0 ;;
   --check) check; exit ;;
   --update) update_existing; exit ;;
   --link) print_link "${2:-web-user}"; exit ;;
+  --list-users) list_users; exit ;;
+  --add-user) add_user_existing "${2:-}"; exit ;;
   '') ;;
   *) die 'Неизвестный параметр' ;;
 esac

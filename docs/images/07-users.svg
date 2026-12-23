@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="510" viewBox="0 0 1080 510" role="img" aria-label="Две связанные записи пользователя в managed.toml">
+<defs><linearGradient id="bg" x2="1" y2="1"><stop stop-color="#101829"/><stop offset="1" stop-color="#16283e"/></linearGradient><marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0 0L6 3L0 6Z" fill="#56c9d5"/></marker></defs>
+<rect width="1080" height="510" rx="16" fill="url(#bg)"/>
+<g font-family="Segoe UI, Arial, sans-serif">
+<circle cx="42" cy="40" r="13" fill="#d2a66f"/><circle cx="49" cy="35" r="12" fill="#101829"/>
+<text x="70" y="46" font-size="18" fill="#d2a66f" font-weight="700">AFRP + TELEMT WEB / GUIDE</text>
+<text x="1040" y="46" font-size="20" text-anchor="end" fill="#8196b1">07</text>
+<text x="38" y="93" font-size="36" font-weight="700" fill="#f4f7ff">Один клиент — две связанные записи</text>
+<text x="40" y="127" font-size="19" fill="#aebed5">/var/lib/telemt-web/managed.toml</text>
+<rect x="40" y="155" width="470" height="255" rx="14" fill="#192641" stroke="#324765" stroke-width="1.5"/>
+<rect x="570" y="155" width="470" height="255" rx="14" fill="#192641" stroke="#324765" stroke-width="1.5"/>
+<text x="62" y="193" font-size="21" font-weight="700" fill="#56c9d5">1 · Ключи</text>
+<text x="592" y="193" font-size="21" font-weight="700" fill="#56c9d5">2 · WEB-профили</text>
+<g font-family="Consolas, DejaVu Sans Mono, monospace" font-size="20" fill="#e8eefc">
+<text x="62" y="230">[access.users]</text>
+<text x="62" y="268">web-user = "КЛЮЧ_1"</text>
+<rect x="56" y="283" width="438" height="43" rx="6" fill="#284754" stroke="#56c9d5"/>
+<text x="68" y="310" font-weight="700">user001 = "КЛЮЧ_2"</text>
+<text x="592" y="230">[[web.vhosts.profiles]]</text>
+<text x="592" y="268">user = "web-user"</text>
+<rect x="586" y="283" width="438" height="43" rx="6" fill="#284754" stroke="#56c9d5"/>
+<text x="598" y="310" font-weight="700">user = "user001"</text>
+<text x="592" y="356">secret_mode = "dd"</text>
+</g>
+<line x1="512" y1="305" x2="566" y2="305" stroke="#56c9d5" stroke-width="3" marker-end="url(#arrow)"/>
+<text x="64" y="373" font-size="18" fill="#aebed5">Отдельный случайный ключ</text>
+<text x="40" y="449" font-size="21" font-weight="700" fill="#d2a66f">--add-user user001 создаёт обе записи и показывает личную ссылку.</text>
+<text x="40" y="483" font-size="14" fill="#95a8c0">УСЛОВНЫЙ ПРИМЕР • РЕАЛЬНЫЕ КЛЮЧИ НЕ ПОКАЗАНЫ • ПРОФИЛИ В ОДНОМ VHOST</text>
+</g></svg>
